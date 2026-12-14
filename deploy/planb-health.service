@@ -1,0 +1,7 @@
+[Unit]
+Description=Plan B health watch (Telegram alert if down)
+
+[Service]
+Type=oneshot
+ExecStart=%h/planb/current/deploy/health-watch.sh
+WorkingDirectory=%h/planb

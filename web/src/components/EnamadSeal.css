@@ -1,0 +1,19 @@
+/* The eNamad seal: at the end of the menu list, on a phone and (the menu being the phone's column there too,
+   2026-11-23) on a desktop. */
+.enamad-seal {
+  display: flex;
+  justify-content: center;
+  margin-top: 1.5rem;
+}
+
+.enamad-seal a {
+  display: block;
+  line-height: 0;
+}
+
+.enamad-seal img {
+  display: block;
+  max-height: 96px;
+  width: auto;
+  cursor: pointer;
+}

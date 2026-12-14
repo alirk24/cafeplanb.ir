@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the Plan B data backup every night
+
+[Timer]
+# 00:30 UTC is 04:00 in Tehran, when the café is closed.
+OnCalendar=*-*-* 00:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+Unit=planb-backup.service
+
+[Install]
+WantedBy=timers.target

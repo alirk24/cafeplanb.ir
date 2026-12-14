@@ -1,0 +1,9 @@
+[Unit]
+Description=Plan B nightly data backup
+
+[Service]
+Type=oneshot
+ExecStart=%h/planb/bin/backup.sh
+WorkingDirectory=%h/planb
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,12 @@
+node_modules/
+web/node_modules/
+web/dist/
+data/db.json
+data/db.json.pre-pg.*.bak
+data/pglite/
+data/pglite.bak-*/
+.DS_Store
+*.log
+.env
+data/media/
+data/server.lock

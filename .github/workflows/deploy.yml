@@ -1,0 +1,111 @@
+name: Deploy
+
+# Every push to main goes live on the cafe server. The job runs on the server's own runner (the server cannot
+# be reached over SSH from outside, so nothing is pushed to it: it fetches the commit itself), builds the
+# release there and switches to it; a release that does not answer is rolled back (deploy/deploy.sh).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time; a newer push waits for the running one instead of cancelling it half-way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The database tests (npm test) run on GitHub's machines first; a push that breaks them is never deployed.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The full history: one test reads the database layout of an earlier release (it skips without it).
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+
+  deploy:
+    needs: test
+    runs-on: [self-hosted, planb-production]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, switch and check
+        run: deploy/deploy.sh "$GITHUB_WORKSPACE" "$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+
+  # The cafe server cannot reach Telegram (api.telegram.org is blocked from inside Iran), so the deploy script's
+  # own Telegram messages never arrive. Two small jobs on GitHub's machines, which can reach it, post to the
+  # logger topic instead: `announce` when a deploy starts (alongside it) and `notify` with its result.
+  #
+  # On again (product owner, 2026-11-29), after two days off: an `if: false` on each job turns them off.
+  announce:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Tell Telegram a deploy has started
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          THREAD: ${{ secrets.TELEGRAM_THREAD_ID }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$CHAT" ]; then echo "Telegram secrets not set; nothing sent"; exit 0; fi
+          TEXT="🚀 Social Club deploy started"
+          curl -sS --max-time 20 "https://api.telegram.org/bot$TOKEN/sendMessage" \
+            -d chat_id="$CHAT" \
+            ${THREAD:+-d message_thread_id="$THREAD"} \
+            --data-urlencode "text=$TEXT" \
+            -d disable_web_page_preview=true \
+            -o /dev/null -w "telegram: %{http_code}\n"
+
+  # The result, once the deploy job has finished. It needs the repository secrets TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  # and (for a forum topic) TELEGRAM_THREAD_ID; without them it does nothing.
+  notify:
+    needs: deploy
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Tell Telegram how the deploy went
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          THREAD: ${{ secrets.TELEGRAM_THREAD_ID }}
+          RESULT: ${{ needs.deploy.result }}
+          # What went live: the push's commits (oldest first), or nothing for a manual run.
+          COMMITS: ${{ toJSON(github.event.commits) }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [ -z "$TOKEN" ] || [ -z "$CHAT" ]; then echo "Telegram secrets not set; nothing sent"; exit 0; fi
+          case "$RESULT" in
+            success) HEAD="✅ Social Club deploy succeeded" ;;
+            cancelled) HEAD="⏹ Social Club deploy cancelled" ;;
+            *) HEAD="❌ Social Club deploy failed (the previous release stays live)" ;;
+          esac
+          TEXT="$HEAD"
+          # A successful deploy also says what changed (product owner, 2026-11-24): each commit's first line and
+          # short id, the last 15 of the push; a manual run names the commit it deployed.
+          if [ "$RESULT" = success ]; then
+            MAX=15
+            TOTAL=$(printf '%s' "$COMMITS" | jq 'if type == "array" then length else 0 end' 2>/dev/null || echo 0)
+            LIST=$(printf '%s' "$COMMITS" | jq -r --argjson max "$MAX" \
+              'if type == "array" then .[-$max:][] | "• \(.message | split("\n")[0] | .[0:200]) (\(.id[0:7]))" else empty end' \
+              2>/dev/null || true)
+            if [ -z "$LIST" ]; then LIST="• Manual run of ${SHA::7}"; fi
+            if [ "$TOTAL" -gt "$MAX" ]; then LIST="… and $((TOTAL - MAX)) earlier"$'\n'"$LIST"; fi
+            TEXT="$HEAD"$'\n\n'"Updates:"$'\n'"$LIST"
+          fi
+          curl -sS --max-time 20 "https://api.telegram.org/bot$TOKEN/sendMessage" \
+            -d chat_id="$CHAT" \
+            ${THREAD:+-d message_thread_id="$THREAD"} \
+            --data-urlencode "text=$TEXT" \
+            -d disable_web_page_preview=true \
+            -o /dev/null -w "telegram: %{http_code}\n"
+
