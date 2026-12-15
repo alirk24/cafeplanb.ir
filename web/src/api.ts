@@ -38,6 +38,7 @@ export function getAdminToken() {
 
 export function setAdminToken(token: string) {
   localStorage.setItem(ADMIN_KEY, token)
+  window.dispatchEvent(new Event(ADMIN_AUTH_EVENT))
 }
 
 export function clearAdminToken() {
@@ -1748,6 +1749,15 @@ export function updateOrderContents(
     method: 'PUT',
     headers: adminHeaders(),
     body: JSON.stringify(payload),
+  })
+}
+
+/** The staff add or change their own note on an order, separate from the customer's note. */
+export function updateOrderNote(id: string, note: string) {
+  return request<{ order: Order }>(`/api/admin/orders/${id}/note`, {
+    method: 'PATCH',
+    headers: adminHeaders(),
+    body: JSON.stringify({ note }),
   })
 }
 

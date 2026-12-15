@@ -3339,6 +3339,20 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   res.json({ order: publicOrder(order) })
 })
 
+/** The staff add or change their own note on an order, separate from the customer's note. */
+app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
+  const db = loadDb()
+  const order = db.orders.find((o) => o.id === req.params.id)
+  if (!order) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+
+  const { note } = req.body || {}
+  order.adminNote = typeof note === 'string' ? note.slice(0, 500) : ''
+  order.editedAt = new Date().toISOString()
+  order.editedBy = 'staff'
+  if (!(await stored(res, db))) return
+  res.json({ order: publicOrder(order) })
+})
+
 /** The states in which the staff may still change an order's items and discount (product owner, 2026-11-24). */
 const STAFF_EDITABLE = ['new', 'preparing']
 

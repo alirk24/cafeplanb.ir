@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { usePagedList } from '../usePaging'
-import { fetchOrders, updateOrderStatus } from '../api'
+import { fetchOrders, updateOrderNote, updateOrderStatus } from '../api'
 import type { Order, OrderStatus } from '../types'
 import { formatPrice, formatTime, STATUS_LABEL } from '../utils'
 import { useAdminAccess } from '../components/AdminAccess'
@@ -10,8 +10,6 @@ import OrderFeedback, { Stars } from '../components/OrderFeedback'
 /** The states in which the staff may change an order's items and discount (the server checks the same). */
 const EDITABLE: OrderStatus[] = ['new', 'preparing']
 
-const orderKey = (o: Order) => o.id
-
 /** Every status an order can be given by hand, in the order it passes through them. */
 const ALL_STATUSES: OrderStatus[] = ['new', 'preparing', 'ready', 'done', 'cancelled']
 
@@ -20,6 +18,8 @@ const NEXT: Partial<Record<OrderStatus, OrderStatus>> = {
   preparing: 'ready',
   ready: 'done',
 }
+
+const orderKey = (o: Order) => o.id
 
 const amount = (n: number) => new Intl.NumberFormat('fa-IR').format(n)
 
@@ -79,6 +79,8 @@ export default function OrdersPage() {
   const [status, setStatus] = useState('all')
   // The order whose items and discount are being changed, in a sheet over the list.
   const [editing, setEditing] = useState<Order | null>(null)
+  // Admin notes being edited: orderId -> note text (unsaved)
+  const [adminNotes, setAdminNotes] = useState<Record<string, string>>({})
   // A new order being placed by the staff, in the same sheet.
   const [creating, setCreating] = useState(false)
   // The orders for the chosen day and status, a page at a time as the list scrolls; another choice starts again
@@ -103,6 +105,16 @@ export default function OrdersPage() {
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'به‌روزرسانی ناموفق')
+
+  }
+  }
+  /** The staff add or change their own note on an order, separate from the customer's note. */
+  async function setAdminNoteOf(id: string, note: string) {
+    try {
+      await updateOrderNote(id, note)
+      setAdminNotes((prev) => ({ ...prev, [id]: note }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'ذخره ناموق بود')
     }
   }
 
@@ -208,6 +220,26 @@ export default function OrdersPage() {
                 <p style={{ margin: '0.5rem 0 0', fontSize: '0.9rem', color: 'var(--navy-muted)' }}>
                   یادداشت: {o.note}
                 </p>
+              )}
+              {can('orders.edit') && (
+                <div className="admin-note">
+                  <label>یادداشت کافه:</label>
+                  <input
+                    className="admin-note-input"
+                    value={adminNotes[o.id] ?? (o.adminNote || '')}
+                    onChange={(e) =>
+                      setAdminNotes((prev) => ({ ...prev, [o.id]: e.target.value }))}
+                  />
+                  <button
+                    className="btn btn-primary btn-sm"
+                    type="button"
+                    onClick={() =>
+                      setAdminNoteOf(o.id, adminNotes[o.id] ?? (o.adminNote || ''))}
+                    
+                  >
+                    ذخره
+                  </button>
+                </div>
               )}
               <div className="order-actions">
                 {can('orders.edit') && NEXT[o.status] && (

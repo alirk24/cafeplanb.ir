@@ -390,6 +390,22 @@ export default function MenuPage() {
         }
         return
       }
+      // A seat-less order from someone without an account must register first:
+      // keep the cart and send them to sign up, then the order is placed.
+      if (!seat && !user && !getUserToken()) {
+        sessionStorage.setItem(
+          'planb.pendingOrder',
+          JSON.stringify({
+            items: cart.map((c) => ({ id: c.id, qty: c.qty })),
+            seat,
+            note,
+            discountCode: discount?.code ?? null,
+            guestName: guestName.trim(),
+          }),
+        )
+        navigate('/register')
+        return
+      }
       const name = asksName ? guestName.trim() : undefined
       const result = await placeOrder({ seat, items, note, discountCode: discount?.code, guestName: name })
       if (name) keepGuestName(name)

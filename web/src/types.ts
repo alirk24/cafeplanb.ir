@@ -73,6 +73,8 @@ export type Order = {
   customerName?: string | null
   /** The name a guest gave with an order placed without an account. */
   guestName?: string
+  /** A note the staff added in the admin panel, separate from the customer's note. */
+  adminNote?: string
   /** A guest's own order: whether they can still change it (the staff have not accepted it yet). */
   editable?: boolean
   /** When the order was last changed, if it was, and by whom: the customer (unset) or the staff. */

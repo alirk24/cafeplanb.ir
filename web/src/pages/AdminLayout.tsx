@@ -68,12 +68,12 @@ export default function AdminLayout() {
   useAudioUnlock()
   useNewOrderEvents(({ order }) => {
     playSound('order')
-    const seat = order.seat ? '\u0641\u06cc\u0631\u0634\u064a\u0634\u0647 \u0635\u0646\u062f\u0644\u06cc ' + order.seat : ''
+    const seat = order.seat ? 'فیرشيشه صندلی ' + order.seat : ''
     const name = order.customerName || ''
-    const text = '\u0633\u0641\u0627\u0631\u0634 \u062c\u062f\u06cc\u062f' + seat + (name ? '\u0641\u0631\u062f\u0627 \u0646\u0627\u0645: ' + name : '')
+    const text = 'سفارش جدید' + seat + (name ? 'فردا نام: ' + name : '')
     setOrderAlerts((prev) => {
       const next = [...prev.filter((a) => a.id !== order.id), { id: order.id, text, at: Date.now() }]
-      document.title = '(' + next.length + ') \u0633\u0641\u0627\u0631\u0634 \u062c\u062f\u06cc\u062f - \u06a9\u0627\u0641\u0647 \u067e\u0644\u0646\u0628\u06cc'
+      document.title = '(' + next.length + ') سفارش جدید - کافه پلنبی'
       return next
     })
   })
@@ -148,12 +148,12 @@ export default function AdminLayout() {
                 className="order-alert order-alert-active"
                 onClick={() => {
                   setOrderAlerts((curr) => curr.filter((a) => a.id !== alert.id))
-                  if (orderAlerts.length === 1) document.title = '\u06a9\u0627\u0641\u0647 \u067e\u0644\u0646\u0628\u06cc'
+                  if (orderAlerts.length === 1) document.title = 'کافه پلنبی'
                 }}
               >
-                <span className="order-alert-icon" aria-hidden="true">\u270c\ufe0f</span>
+                <span className="order-alert-icon" aria-hidden="true">✌️</span>
                 <span className="order-alert-text">{alert.text}</span>
-                <span className="order-alert-dismiss" aria-hidden="true">\u0628\u0633\u062a\u0646 \u2715</span>
+                <span className="order-alert-dismiss" aria-hidden="true">بستن ✕</span>
               </button>
             ))}
           </div>
