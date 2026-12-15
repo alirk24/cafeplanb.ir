@@ -2942,6 +2942,7 @@ app.post('/api/orders', async (req, res) => {
     seat: seatNum,
     items: normalized,
     note: typeof note === 'string' ? note.slice(0, 200) : '',
+    paymentType: 'pos',
     subtotal,
     total: subtotal - discountAmount,
     ...(campaign ? { ...campaignTerms(campaign), discountAmount } : {}),
@@ -3244,6 +3245,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
     seat: seatNum,
     items: picked.lines,
     note: typeof body.note === 'string' ? body.note.slice(0, 200) : '',
+    paymentType: 'pos',
     userId: null,
     profileId: null,
     skillName: null,
@@ -3349,6 +3351,22 @@ app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
   order.adminNote = typeof note === 'string' ? note.slice(0, 500) : ''
   order.editedAt = new Date().toISOString()
   order.editedBy = 'staff'
+  if (!(await stored(res, db))) return
+  res.json({ order: publicOrder(order) })
+})
+
+/** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
+app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
+  const db = loadDb()
+  const order = db.orders.find((o) => o.id === req.params.id)
+  if (!order) return res.status(404).json({ error: '????? ???? ???' })
+
+  const { paymentType } = req.body || {}
+  if (!['pos', 'cash', 'card'].includes(paymentType)) {
+    return res.status(400).json({ error: '??? ?????? ???????' })
+  }
+  order.paymentType = paymentType
+  order.updatedAt = new Date().toISOString()
   if (!(await stored(res, db))) return
   res.json({ order: publicOrder(order) })
 })

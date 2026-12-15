@@ -1761,6 +1761,15 @@ export function updateOrderNote(id: string, note: string) {
   })
 }
 
+/** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
+export function updateOrderPayment(id: string, paymentType: 'pos' | 'cash' | 'card') {
+  return request<{ order: Order }>(`/api/admin/orders/${id}/payment`, {
+    method: 'PATCH',
+    headers: adminHeaders(),
+    body: JSON.stringify({ paymentType }),
+  })
+}
+
 export function fetchAccounting(days = 14) {
   return request<Accounting>(`/api/admin/accounting?days=${days}`, {
     headers: adminHeaders(),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { usePagedList } from '../usePaging'
-import { fetchOrders, updateOrderNote, updateOrderStatus } from '../api'
+import { fetchOrders, updateOrderNote, updateOrderPayment, updateOrderStatus } from '../api'
 import type { Order, OrderStatus } from '../types'
 import { formatPrice, formatTime, STATUS_LABEL } from '../utils'
 import { useAdminAccess } from '../components/AdminAccess'
@@ -20,6 +20,13 @@ const NEXT: Partial<Record<OrderStatus, OrderStatus>> = {
 }
 
 const orderKey = (o: Order) => o.id
+
+/** How an order can be paid. Default is pos (دستگاه pos). */
+const PAYMENT_TYPES: { value: 'pos' | 'cash' | 'card'; label: string }[] = [
+  { value: 'pos', label: 'دستگاه pos' },
+  { value: 'cash', label: 'نقدی' },
+  { value: 'card', label: 'کارت به کارت' },
+]
 
 const amount = (n: number) => new Intl.NumberFormat('fa-IR').format(n)
 
@@ -115,6 +122,16 @@ export default function OrdersPage() {
       setAdminNotes((prev) => ({ ...prev, [id]: note }))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'ذخیره ناموق بود')
+    }
+  }
+
+  /** The staff change how an order was paid. */
+  async function setPaymentTypeOf(id: string, paymentType: 'pos' | 'cash' | 'card') {
+    try {
+      await updateOrderPayment(id, paymentType)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'به‌روزرسانی ناموفق بود')
     }
   }
 
@@ -239,6 +256,20 @@ export default function OrdersPage() {
                   >
                     ذخیره
                   </button>
+                </div>
+              )}
+              {can('orders.edit') && (
+                <div className="admin-note">
+                  <label>نوع پرداخت:</label>
+                  <select
+                    value={o.paymentType || 'pos'}
+                    onChange={(e) => setPaymentTypeOf(o.id, e.target.value as 'pos' | 'cash' | 'card')}
+                    aria-label="تغییر نوع پرداخت"
+                  >
+                    {PAYMENT_TYPES.map((p) => (
+                      <option key={p.value} value={p.value}>{p.label}</option>
+                    ))}
+                  </select>
                 </div>
               )}
               <div className="order-actions">
