@@ -114,7 +114,7 @@ export default function OrdersPage() {
       await updateOrderNote(id, note)
       setAdminNotes((prev) => ({ ...prev, [id]: note }))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'ذخره ناموق بود')
+      setError(e instanceof Error ? e.message : 'ذخیره ناموق بود')
     }
   }
 
@@ -237,7 +237,7 @@ export default function OrdersPage() {
                       setAdminNoteOf(o.id, adminNotes[o.id] ?? (o.adminNote || ''))}
                     
                   >
-                    ذخره
+                    ذخیره
                   </button>
                 </div>
               )}
