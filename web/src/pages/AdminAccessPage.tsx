@@ -4,7 +4,7 @@ import { formatDate } from '../utils'
 import { useShowMore } from '../usePaging'
 
 /**
- * Staff: Club B Plan. One switch turns the rule on or off (it starts off). With it on, a member's own profile
+ * Staff: planB club. One switch turns the rule on or off (it starts off). With it on, a member's own profile
  * opens only for a subscriber or from an address on the allow-list below (the cafe's network). The page also
  * lists the members, where a month of subscription can be given or taken away.
  */
@@ -67,7 +67,7 @@ export default function AdminAccessPage() {
       <section className="access-card">
         <header>
           <div>
-            <h2>اشتراک کلاب بی‌پلن</h2>
+            <h2>اشتراک پلن بی کلاب</h2>
             <p>
               وقتی روشن باشد، فقط کسی وارد پروفایل خودش می‌شود که اشتراک دارد یا با اینترنت کافه وصل است. بقیه پیام
               «اشتراک تهیه کن یا با نت کافه وارد شو» را می‌بینند.

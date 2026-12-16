@@ -75,7 +75,7 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  // Set when the server would not open this profile: Club B Plan is on, and this member has neither a
+  // Set when the server would not open this profile: planB club is on, and this member has neither a
   // subscription nor the cafe's network. Holds the server's explanation, shown in place of the profile.
   const [clubGate, setClubGate] = useState('')
   const [msg, setMsg] = useState('')
@@ -412,7 +412,7 @@ export default function ProfilePage() {
         <CommunityAppBar user={user} inviteCount={inviteCount} onUserChange={setUser} onLogout={handleLogout} />
         <div className="app-shell">
           <div className="club-gate" role="status">
-            <h1>کلاب بی‌پلن</h1>
+            <h1>پلن بی کلاب</h1>
             <p>{clubGate}</p>
             <button type="button" className="btn btn-ghost" onClick={handleLogout}>
               خروج از حساب
@@ -607,7 +607,7 @@ export default function ProfilePage() {
               {!contact.includes('@') && (
                 <div className="profile-email-setting">
                   <div>
-                    <strong>پیامک‌های پلن B کلاب</strong>
+                    <strong>پیامک‌های پلن بی کلاب</strong>
                     <p>دعوت به پروژه، درخواست همکاری و پذیرفته‌شدن درخواست‌ها به شماره‌ات هم پیامک می‌شود.</p>
                   </div>
                   <button

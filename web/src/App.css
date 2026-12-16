@@ -4835,7 +4835,7 @@ html:has(.social-chat-page) {
   opacity: 0.5;
 }
 
-/* Profile: shown in place of the profile when Club B Plan keeps it closed. */
+/* Profile: shown in place of the profile when planB club keeps it closed. */
 .club-gate {
   display: grid;
   justify-items: center;

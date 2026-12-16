@@ -1609,7 +1609,7 @@ function adminHeaders() {
   return { 'x-admin-token': getAdminToken() }
 }
 
-/** Staff: the Club B Plan switch, the address allow-list, and members with their subscription. */
+/** Staff: the planB club switch, the address allow-list, and members with their subscription. */
 export type AccessSettings = {
   flags: { clubSubscription: boolean; skillsProjects: boolean }
   ipWhitelist: string[]
@@ -1630,7 +1630,7 @@ export function adminUpdateAccess(patch: { clubSubscription?: boolean; skillsPro
   })
 }
 
-/** Gives a member one more month of Club B Plan, or (with `grant` false) takes their subscription away. */
+/** Gives a member one more month of planB club, or (with `grant` false) takes their subscription away. */
 export function adminSetClub(userId: string, grant: boolean) {
   return request<AccessSettings>(`/api/admin/users/${userId}/club`, {
     method: grant ? 'POST' : 'DELETE',

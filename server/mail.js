@@ -17,33 +17,33 @@ import nodemailer from 'nodemailer'
 /** The product owner's texts. The staff can replace any of them in the admin panel (see useTemplates). */
 export const DEFAULT_TEMPLATES = {
   projectInvite: {
-    subject: 'دعوت به پروژه «{{projectTitle}}» در پلن B کلاب',
+    subject: 'دعوت به پروژه «{{projectTitle}}» در پلن بی کلاب',
     text: `سلام {{toName}}،
 {{fromName}} تو را برای همکاری در پروژه «{{projectTitle}}» دعوت کرده.
-اگر آماده‌ای، از پلن B کلاب وارد شو و دعوت را ببین.`,
+اگر آماده‌ای، از پلن بی کلاب وارد شو و دعوت را ببین.`,
   },
   collabRequest: {
     subject: 'یک درخواست همکاری جدید داری',
     text: `سلام {{toName}}،
 {{fromName}} درخواست همکاری برایت فرستاده{{#skill}} · {{skill}}{{/skill}}.
-پیامش را در پلن B کلاب بخوان و پاسخ بده.`,
+پیامش را در پلن بی کلاب بخوان و پاسخ بده.`,
   },
   collabAccepted: {
     subject: 'درخواست همکاری‌ات پذیرفته شد',
     text: `سلام {{toName}}،
 خبر خوب: {{fromName}} درخواست همکاری‌ات را قبول کرد.
-حالا می‌توانید از طریق پلن B کلاب هماهنگی را شروع کنید.`,
+حالا می‌توانید از طریق پلن بی کلاب هماهنگی را شروع کنید.`,
   },
   joinAccepted: {
     subject: 'به پروژه «{{projectTitle}}» اضافه شدی',
     text: `سلام {{toName}}،
 درخواستت برای پیوستن به پروژه «{{projectTitle}}» پذیرفته شد.
-از پلن B کلاب وارد شو و جزئیات همکاری را ببین.`,
+از پلن بی کلاب وارد شو و جزئیات همکاری را ببین.`,
   },
   similarSkills: {
     subject: 'افرادی با مهارت‌های مشابه تو',
     text: `سلام {{toName}}،
-چند نفر با مهارت نزدیک به «{{skill}}» در پلن B کلاب فعال‌اند.
+چند نفر با مهارت نزدیک به «{{skill}}» در پلن بی کلاب فعال‌اند.
 اگر دوست داشتی، پروفایل‌شان را ببین و برای همکاری پیام بفرست.`,
   },
 }
@@ -87,7 +87,7 @@ export function useTemplates(read) {
 
 // Staff may have saved a copy of an older template. Update only the brand, before inserting user content.
 export function clubBrand(text) {
-  return text.replace(/سوشال[ \u200c]+[کك]لاب/g, 'پلن B کلاب')
+  return text.replace(/(?:سوشال|پلن[ \u200c]+B)[ \u200c]+[کك]لاب|[کك]لاب[ \u200c]+ب[یي][ \u200c]*پلن/gi, 'پلن بی کلاب')
 }
 
 /** The text an email of `kind` is sent with: the staff's, where they wrote one, else the original. */
@@ -110,8 +110,8 @@ export function mailEnabled() {
 const FOOTER = `
 
 —
-پلن B کلاب · کافه پلن بی
-این ایمیل را چون عضو پلن B کلاب هستی گرفتی. اگر نمی‌خواهی، در پلن B کلاب از ویرایش پروفایل «ایمیل‌های پلن B کلاب» را خاموش کن.`
+پلن بی کلاب · کافه پلن بی
+این ایمیل را چون عضو پلن بی کلاب هستی گرفتی. اگر نمی‌خواهی، در پلن بی کلاب از ویرایش پروفایل «ایمیل‌های پلن بی کلاب» را خاموش کن.`
 
 /**
  * Fills `{{name}}` with the value, and keeps `{{#name}}…{{/name}}` only when the value is there. Values are one
@@ -150,7 +150,7 @@ export function setUpMail(env = process.env) {
     secure: port === 465,
     auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
   })
-  from = env.MAIL_FROM ? clubBrand(env.MAIL_FROM) : `"پلن B کلاب" <${env.SMTP_USER}>`
+  from = env.MAIL_FROM ? clubBrand(env.MAIL_FROM) : `"پلن بی کلاب" <${env.SMTP_USER}>`
   console.log(`Email: on, from ${env.SMTP_USER}`)
 }
 
@@ -194,12 +194,12 @@ export async function sendCodeEmail(to, code) {
   await transport.sendMail({
     from,
     to,
-    subject: `کد تایید پلن B کلاب: ${code}`,
+    subject: `کد تایید پلن بی کلاب: ${code}`,
     text: `سلام،
-کد تایید ثبت‌نامت در پلن B کلاب: ${code}
+کد تایید ثبت‌نامت در پلن بی کلاب: ${code}
 این کد تا ۲ دقیقه معتبر است. اگر ثبت‌نام نکرده‌ای، این ایمیل را نادیده بگیر.
 
 —
-پلن B کلاب · کافه پلن بی`,
+پلن بی کلاب · کافه پلن بی`,
   })
 }

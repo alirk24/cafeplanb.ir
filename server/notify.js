@@ -9,11 +9,11 @@ import { mobileOf, sendNoticeSms } from './sms.js'
  * name. The staff can change them in the admin panel, beside the emails.
  */
 export const DEFAULT_SMS_TEXTS = {
-  projectInvite: 'پلن B کلاب: {{fromName}} تو را به پروژه «{{projectTitle}}» دعوت کرده.',
-  collabRequest: 'پلن B کلاب: {{fromName}} برای همکاری با تو درخواست فرستاده.',
-  collabAccepted: 'پلن B کلاب: {{fromName}} درخواست همکاری‌ات را پذیرفت.',
-  joinAccepted: 'پلن B کلاب: درخواستت برای «{{projectTitle}}» قبول شد.',
-  similarSkills: 'پلن B کلاب: چند نفر با مهارت نزدیک به تو در پلن B کلاب هستند.',
+  projectInvite: 'پلن بی کلاب: {{fromName}} تو را به پروژه «{{projectTitle}}» دعوت کرده.',
+  collabRequest: 'پلن بی کلاب: {{fromName}} برای همکاری با تو درخواست فرستاده.',
+  collabAccepted: 'پلن بی کلاب: {{fromName}} درخواست همکاری‌ات را پذیرفت.',
+  joinAccepted: 'پلن بی کلاب: درخواستت برای «{{projectTitle}}» قبول شد.',
+  similarSkills: 'پلن بی کلاب: چند نفر با مهارت نزدیک به تو در پلن بی کلاب هستند.',
 }
 
 /** Where the staff's own texts come from (the settings record); none until the server sets it. */

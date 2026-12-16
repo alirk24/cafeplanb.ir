@@ -857,7 +857,7 @@ const ALWAYS_SUBSCRIBED_CONTACTS = ['hamed75kazemii@gmail.com']
 const CLUB_SUBSCRIPTION_DAYS = 30
 const MAX_ALLOWED_ADDRESSES = 50
 const CLUB_REQUIRED_MESSAGE =
-  'برای ورود به پروفایلت یا اشتراک یک‌ماههٔ «کلاب بی‌پلن» تهیه کن، یا با اینترنت کافه پلن بی وارد پروفایلت شو.'
+  'برای ورود به پروفایلت یا اشتراک یک‌ماههٔ «پلن بی کلاب» تهیه کن، یا با اینترنت کافه پلن بی وارد پروفایلت شو.'
 
 function settingsOf(db) {
   const stored = db.settings || {}
@@ -910,7 +910,7 @@ const subscriptionActive = (user) =>
   alwaysSubscribed(user) || (user?.clubUntil ? new Date(user.clubUntil).getTime() > Date.now() : false)
 
 /**
- * Club B Plan: with the flag on, a member's own profile opens only for a subscriber or from the cafe's network.
+ * planB club: with the flag on, a member's own profile opens only for a subscriber or from the cafe's network.
  * With the flag off (the default) this lets everyone through, as before.
  */
 function requireClubAccess(req, res, next) {
@@ -2598,7 +2598,7 @@ app.patch('/api/admin/access', requireAdmin, async (req, res) => {
   res.json(accessForStaff(db, req))
 })
 
-// One month of Club B Plan for a member, added to whatever they still have.
+// One month of planB club for a member, added to whatever they still have.
 app.post('/api/admin/users/:id/club', requireAdmin, async (req, res) => {
   const db = loadDb()
   const user = (db.users || []).find((u) => u.id === req.params.id)
