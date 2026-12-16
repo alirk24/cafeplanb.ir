@@ -69,7 +69,7 @@ import {
   servingsLeft,
 } from './inventory.js'
 import { DEFAULT_SMS_TEXTS, notifyMember, smsTextFor, useSmsTexts } from './notify.js'
-import { mobileOf, sendCodeSms, setUpSms, smsEnabled } from './sms.js'
+import { mobileOf, sendCodeSms, setUpSms, smsAuthEnabled, smsEnabled } from './sms.js'
 import {
   IMAGE_MAX_BYTES,
   VIDEO_MAX_BYTES,
@@ -339,7 +339,8 @@ function publicStaff(staff) {
 
 /** A contact as it is compared: Persian keys as their Latin ones (latinKeys.js), so «۰۹۱۲…» is 0912…. */
 function normalizeContact(value) {
-  return latinKeys(String(value || '').trim()).toLowerCase()
+  const text = latinKeys(String(value || '').trim()).toLowerCase()
+  return mobileOf(text) || text
 }
 
 /**
@@ -1052,18 +1053,14 @@ app.get('/api/menu/photos/:id', (req, res) => {
 app.get('/api/config', (_req, res) => {
   const db = loadDb()
   // Which parts of the members' app are on (the admin panel's switches).
-  res.json({ seatCount: db.seatCount, features: { skillsProjects: settingsOf(db).flags.skillsProjects } })
+  res.json({ seatCount: db.seatCount, features: { skillsProjects: settingsOf(db).flags.skillsProjects, smsLogin: smsAuthEnabled() } })
 })
 
 app.get('/api/skills', (_req, res) => {
   res.json({ skills: skillCatalog })
 })
 
-// ---------- Sign-up: the contact is confirmed with a code first ----------
-// When a code can reach the contact (an email address while email is set up, an Iranian mobile number while
-// text messages are), signing up takes two steps: the form is checked and a code is sent, and the account is
-// made only once that code comes back (POST /api/auth/register/verify). Where no code can be sent, the account
-// is made at once, as before. Sign-ups waiting for their code are kept in memory only, for a few minutes.
+// Registration and SMS login share single-use codes bound to the original purpose.
 const CODE_DIGITS = 5
 const CODE_TTL_MS = 2 * 60 * 1000
 const PENDING_TTL_MS = 10 * 60 * 1000
@@ -1072,13 +1069,13 @@ const RESEND_AFTER_MS = 60 * 1000
 const CODES_PER_CONTACT_HOUR = 5
 const CODES_PER_IP_HOUR = 20
 const HOUR_MS = 60 * 60 * 1000
-const pendingSignups = new Map()
+const pendingCodes = new Map()
 const codesSent = { byContact: new Map(), byIp: new Map() }
 
 /** How a code reaches `contact` ("email" or "sms"), or null when none can, and sign-up needs no code. */
 function codeChannel(contact) {
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return mailEnabled() ? 'email' : null
-  return mobileOf(contact) && smsEnabled() ? 'sms' : null
+  return mobileOf(contact) && smsAuthEnabled() ? 'sms' : null
 }
 
 /** The contact with most of it hidden, to say where the code went. */
@@ -1091,7 +1088,7 @@ function maskContact(contact, channel) {
   return `${local.slice(0, 2)}•••@${domain}`
 }
 
-const hashCode = (pendingId, code) => createHash('sha256').update(`signup:${pendingId}:${code}`).digest('hex')
+const hashCode = (pendingId, code) => createHash('sha256').update(`auth:${pendingId}:${code}`).digest('hex')
 
 /** Whether another code may go to this contact and from this address now; counts it when it may. */
 function mayCountCode(contactKey, ip) {
@@ -1099,14 +1096,15 @@ function mayCountCode(contactKey, ip) {
   const recent = (list) => (list || []).filter((t) => now - t < HOUR_MS)
   const byContact = recent(codesSent.byContact.get(contactKey))
   const byIp = recent(codesSent.byIp.get(ip))
+  if (mobileOf(contactKey) && byContact.length && now - byContact.at(-1) < RESEND_AFTER_MS) return false
   if (byContact.length >= CODES_PER_CONTACT_HOUR || byIp.length >= CODES_PER_IP_HOUR) return false
   codesSent.byContact.set(contactKey, [...byContact, now])
   codesSent.byIp.set(ip, [...byIp, now])
   return true
 }
 
-/** A fresh code for a waiting sign-up, sent; throws with a message for the member when it did not go. */
-async function sendSignupCode(pending, ip) {
+/** A fresh login or registration code, sent; throws with a message for the member when it did not go. */
+async function sendAuthCode(pending, ip) {
   if (!mayCountCode(normalizeContact(pending.contact), ip)) {
     throw new Error('تعداد درخواست کد زیاد است؛ کمی بعد دوباره امتحان کن')
   }
@@ -1119,12 +1117,15 @@ async function sendSignupCode(pending, ip) {
   pending.sentAt = Date.now()
 }
 
-function dropExpiredSignups() {
+function dropExpiredCodes() {
   const now = Date.now()
-  for (const [id, p] of pendingSignups) if (now > p.expiresAt) pendingSignups.delete(id)
+  for (const entries of Object.values(codesSent)) {
+    for (const [key, times] of entries) if (now - times.at(-1) >= HOUR_MS) entries.delete(key)
+  }
+  for (const [id, p] of pendingCodes) if (now > p.expiresAt) pendingCodes.delete(id)
 }
 
-/** What the app is told while a sign-up waits for its code. */
+/** What the app is told while the member waits for its code. */
 const pendingForApp = (p) => ({
   pendingId: p.id,
   channel: p.channel,
@@ -1153,6 +1154,7 @@ async function createAccount(res, db, { name, contact, passwordHash, verified, i
     // A new member starts with no points (xp.js).
     xp: 0,
     ...(verified ? { contactVerifiedAt: now } : {}),
+    ...(verified && mobileOf(contact) ? { verifiedMobile: mobileOf(contact) } : {}),
   }
   if (!Array.isArray(db.users)) db.users = []
   giveInviteCode(db, user)
@@ -1187,50 +1189,76 @@ app.post('/api/auth/register', async (req, res) => {
   }
 
   const channel = codeChannel(contact)
+  if (!contact.includes('@') && !mobileOf(contact)) {
+    return res.status(400).json({ error: 'شماره موبایل ایران یا ایمیل معتبر وارد کن' })
+  }
+  if (mobileOf(contact) && !channel) {
+    return res.status(503).json({ error: 'پیامک در دسترس نیست؛ با ایمیل ثبت‌نام کن یا کمی بعد دوباره تلاش کن' })
+  }
   if (!channel) {
     return createAccount(res, db, { name, contact, passwordHash: hashPassword(password), verified: false, inviteCode })
   }
 
-  dropExpiredSignups()
-  const pending = {
-    id: randomUUID(),
-    name,
-    contact,
-    passwordHash: hashPassword(password),
-    inviteCode,
-    channel,
-    expiresAt: Date.now() + PENDING_TTL_MS,
-  }
+  return beginVerification(req, res, {
+    purpose: 'register', name, contact, passwordHash: hashPassword(password), inviteCode, channel,
+  })
+})
+
+async function beginVerification(req, res, fields) {
+  dropExpiredCodes()
+  const pending = { ...fields, id: randomUUID(), expiresAt: Date.now() + PENDING_TTL_MS }
   try {
-    await sendSignupCode(pending, requestIp(req))
+    await sendAuthCode(pending, requestIp(req))
   } catch (error) {
-    console.error(`Sign-up code (${channel}) failed: ${error.message}`)
+    console.error(`Verification code (${pending.channel}) failed: ${error.message}`)
     const tooMany = error.message.startsWith('تعداد')
     return res.status(tooMany ? 429 : 502).json({
       error: tooMany ? error.message : 'فرستادن کد تایید ناموفق بود؛ کمی بعد دوباره امتحان کن',
     })
   }
-  pendingSignups.set(pending.id, pending)
+  // A newer SMS replaces the previous challenge for the same number.
+  if (pending.channel === 'sms') {
+    for (const [id, previous] of pendingCodes) {
+      if (previous.channel === 'sms' && normalizeContact(previous.contact) === normalizeContact(pending.contact)) {
+        pendingCodes.delete(id)
+      }
+    }
+  }
+  pendingCodes.set(pending.id, pending)
   res.status(202).json({ verify: pendingForApp(pending) })
-})
+}
 
-app.post('/api/auth/register/verify', async (req, res) => {
-  dropExpiredSignups()
-  const pending = pendingSignups.get(String(req.body?.pendingId || ''))
-  if (!pending) return res.status(410).json({ error: 'زمان ثبت‌نام تمام شد؛ دوباره ثبت‌نام کن' })
+app.post('/api/auth/:purpose/verify', async (req, res) => {
+  dropExpiredCodes()
+  const pending = pendingCodes.get(String(req.body?.pendingId || ''))
+  if (!pending || pending.purpose !== req.params.purpose) {
+    return res.status(410).json({ error: 'زمان تأیید تمام شد؛ از ابتدا شروع کن' })
+  }
   // Persian (۰–۹) and Arabic (٠–٩) digits count as the same digits; anything else typed is ignored.
   const code = String(req.body?.code || '')
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/\D/g, '')
+  if (pending.sending) return res.status(409).json({ error: 'کد تازه در حال ارسال است' })
   if (Date.now() > pending.codeExpiresAt) return res.status(400).json({ error: 'کد منقضی شده؛ کد تازه بگیر' })
   if (pending.tries >= CODE_TRIES) return res.status(429).json({ error: 'تلاش زیاد بود؛ کد تازه بگیر' })
   pending.tries += 1
   if (hashCode(pending.id, code) !== pending.codeHash) {
     return res.status(400).json({ error: 'کد درست نیست', triesLeft: CODE_TRIES - pending.tries })
   }
-  pendingSignups.delete(pending.id)
+  pendingCodes.delete(pending.id)
   const db = loadDb()
+  if (pending.purpose === 'login') {
+    const users = matchingContacts(db, pending.contact)
+    const user = users[0]
+    if (users.length !== 1 || user.id !== pending.userId || user.passwordHash !== pending.passwordHash ||
+        user.token !== pending.previousToken) {
+      return res.status(410).json({ error: 'اطلاعات حساب تغییر کرده؛ دوباره وارد شو' })
+    }
+    user.verifiedMobile = pending.contact
+    user.contactVerifiedAt = new Date().toISOString()
+    return finishLogin(db, user, res)
+  }
   // Someone else may have signed up with this contact meanwhile.
   if (contactTaken(db, pending.contact)) {
     return res.status(400).json({ error: 'این ایمیل/شماره قبلاً ثبت شده؛ وارد شوید' })
@@ -1238,45 +1266,87 @@ app.post('/api/auth/register/verify', async (req, res) => {
   return createAccount(res, db, { ...pending, verified: true })
 })
 
-app.post('/api/auth/register/resend', async (req, res) => {
-  dropExpiredSignups()
-  const pending = pendingSignups.get(String(req.body?.pendingId || ''))
-  if (!pending) return res.status(410).json({ error: 'زمان ثبت‌نام تمام شد؛ دوباره ثبت‌نام کن' })
-  if (Date.now() - pending.sentAt < RESEND_AFTER_MS) {
+app.post('/api/auth/:purpose/resend', async (req, res) => {
+  dropExpiredCodes()
+  const pending = pendingCodes.get(String(req.body?.pendingId || ''))
+  if (!pending || pending.purpose !== req.params.purpose) {
+    return res.status(410).json({ error: 'زمان تأیید تمام شد؛ از ابتدا شروع کن' })
+  }
+  if (pending.sending || Date.now() - pending.sentAt < RESEND_AFTER_MS) {
     return res.status(429).json({ error: 'کمی صبر کن، بعد دوباره کد بگیر', verify: pendingForApp(pending) })
   }
+  pending.sending = true
   try {
-    await sendSignupCode(pending, requestIp(req))
+    await sendAuthCode(pending, requestIp(req))
   } catch (error) {
-    console.error(`Sign-up code resend (${pending.channel}) failed: ${error.message}`)
+    console.error(`Verification code resend (${pending.channel}) failed: ${error.message}`)
     const tooMany = error.message.startsWith('تعداد')
     return res.status(tooMany ? 429 : 502).json({
       error: tooMany ? error.message : 'فرستادن کد تایید ناموفق بود؛ کمی بعد دوباره امتحان کن',
     })
+  } finally {
+    pending.sending = false
   }
   res.json({ verify: pendingForApp(pending) })
 })
 
-app.post('/api/auth/login', async (req, res) => {
-  const db = loadDb()
-  const key = normalizeContact(latinContact(req.body?.contact))
-  const sent = typeof req.body?.password === 'string' ? req.body.password : ''
-  const password = latinKeys(sent)
-  const user = (db.users || []).find((u) => normalizeContact(u.contact) === key)
+function matchingContacts(db, contact) {
+  const key = normalizeContact(contact)
+  return (db.users || []).filter((u) => normalizeContact(u.contact) === key)
+}
 
+function passwordMatch(user, value) {
+  const sent = typeof value === 'string' ? value : ''
+  const password = latinKeys(sent)
   // The password as typed, in Latin keys; else as an older page sent it, or in the Persian letters or digits it
   // was saved with before the fields turned Persian keys into Latin ones (2026-11-24).
   const spellings = user?.passwordHash ? [password, sent, ...persianSpellings(password)] : []
   const matched = spellings.find((p) => user.passwordHash === hashPassword(p))
-  if (matched === undefined) return res.status(401).json({ error: 'ایمیل/شماره یا رمز اشتباه است' })
-  // Matched an earlier spelling: from now on it is kept as the Latin keys the field sends.
-  if (matched !== password) user.passwordHash = hashPassword(password)
+  return { password, matched }
+}
 
+app.post('/api/auth/login/sms', async (req, res) => {
+  if (!smsAuthEnabled()) return res.status(503).json({ error: 'پیامک در دسترس نیست؛ با رمز وارد شو' })
+  const mobile = mobileOf(latinContact(req.body?.contact))
+  if (!mobile) return res.status(400).json({ error: 'شماره موبایل ایران را وارد کن' })
+  const users = matchingContacts(loadDb(), mobile)
+  if (users.length !== 1 || !users[0].passwordHash) {
+    return res.status(400).json({ error: 'ورود پیامکی برای این شماره فعال نیست؛ با رمز وارد شو یا ثبت‌نام کن' })
+  }
+  const user = users[0]
+  // A historical contact or profile edit does not establish ownership of the number.
+  if (user.verifiedMobile !== mobile) {
+    if (!req.body?.password) {
+      return res.status(400).json({ code: 'SMS_PASSWORD_REQUIRED', error: 'برای تأیید اولیه شماره، رمز حسابت را یک‌بار وارد کن' })
+    }
+    if (passwordMatch(user, req.body.password).matched === undefined) {
+      return res.status(401).json({ error: 'شماره یا رمز اشتباه است' })
+    }
+  }
+  return beginVerification(req, res, {
+    purpose: 'login', contact: mobile, channel: 'sms', userId: user.id,
+    passwordHash: user.passwordHash, previousToken: user.token,
+  })
+})
+
+app.post('/api/auth/login', async (req, res) => {
+  const db = loadDb()
+  const contact = latinContact(req.body?.contact).toLowerCase()
+  const users = matchingContacts(db, contact)
+  // Preserve exact password access if older accounts share a normalized number.
+  const user = users.length === 1 ? users[0] : users.find((u) => latinContact(u.contact).toLowerCase() === contact)
+  const { password, matched } = passwordMatch(user, req.body?.password)
+  if (matched === undefined) return res.status(401).json({ error: 'ایمیل/شماره یا رمز اشتباه است' })
+  if (matched !== password) user.passwordHash = hashPassword(password)
+  return finishLogin(db, user, res)
+})
+
+async function finishLogin(db, user, res) {
   user.token = makeToken()
   user.lastLoginAt = new Date().toISOString()
   if (!(await stored(res, db))) return
   res.json({ user: publicUser(user, findUserProfile(db, user.id), db), token: user.token })
-})
+}
 
 app.get('/api/auth/me', (req, res) => {
   const db = loadDb()
@@ -1305,6 +1375,10 @@ app.patch('/api/me', requireUser, requireClubAccess, async (req, res) => {
       (u) => u.id !== user.id && normalizeContact(u.contact) === key,
     )
     if (taken) return res.status(400).json({ error: 'این ایمیل/شماره قبلاً ثبت شده' })
+    if (key !== normalizeContact(user.contact)) {
+      delete user.verifiedMobile
+      delete user.contactVerifiedAt
+    }
     user.contact = contact
     for (const p of findUserProfiles(db, user.id)) p.contact = contact
   }

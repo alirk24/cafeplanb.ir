@@ -1335,6 +1335,30 @@ html:has(.auth-page) {
 }
 
 /* Under the submit button: the way over to the other form, as a link. */
+.auth-method {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 999px;
+  padding: 4px;
+  background: rgba(var(--ink-rgb), 0.07);
+}
+
+.auth-method button {
+  border: none;
+  background: transparent;
+  min-height: 42px;
+  font: inherit;
+  font-weight: 700;
+  color: var(--navy-muted);
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.auth-method button[aria-pressed='true'] {
+  background: var(--navy);
+  color: var(--cream);
+}
+
 .auth-switch {
   margin: 0.2rem 0 0;
   text-align: center;

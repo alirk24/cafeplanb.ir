@@ -1182,8 +1182,8 @@ export function respondJoinRequest(
   )
 }
 
-/** A sign-up waiting for the code sent to its email or phone (the account is made once the code comes back). */
-export type SignupVerify = {
+/** A sign-in or registration waiting for a one-time code. */
+export type AuthChallenge = {
   pendingId: string
   channel: 'sms' | 'email'
   /** Where the code went, mostly hidden. */
@@ -1194,25 +1194,32 @@ export type SignupVerify = {
 
 /**
  * Signs up: either the account straight away, or, when the contact can be confirmed, the step that waits for
- * the code (`verify`); then verifyRegistration finishes it.
+ * the code (`verify`); then verifyAuthCode finishes it.
  */
 /** `inviteCode`: optional, the code of the member who invited them (they get the invite's XP). */
 export function registerUser(payload: { name: string; contact: string; password: string; inviteCode?: string }) {
-  return request<{ user: User; token: string } | { verify: SignupVerify }>('/api/auth/register', {
+  return request<{ user: User; token: string } | { verify: AuthChallenge }>('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
 }
 
-export function verifyRegistration(pendingId: string, code: string) {
-  return request<{ user: User; token: string }>('/api/auth/register/verify', {
+export function requestSmsLogin(contact: string, password?: string) {
+  return request<{ verify: AuthChallenge }>('/api/auth/login/sms', {
+    method: 'POST',
+    body: JSON.stringify({ contact, password }),
+  })
+}
+
+export function verifyAuthCode(purpose: 'login' | 'register', pendingId: string, code: string) {
+  return request<{ user: User; token: string }>('/api/auth/' + purpose + '/verify', {
     method: 'POST',
     body: JSON.stringify({ pendingId, code }),
   })
 }
 
-export function resendRegistrationCode(pendingId: string) {
-  return request<{ verify: SignupVerify }>('/api/auth/register/resend', {
+export function resendAuthCode(purpose: 'login' | 'register', pendingId: string) {
+  return request<{ verify: AuthChallenge }>('/api/auth/' + purpose + '/resend', {
     method: 'POST',
     body: JSON.stringify({ pendingId }),
   })
@@ -1897,7 +1904,7 @@ export function adminDeleteInvite(id: string, params: { type: 'project' | 'colla
 }
 
 /** Which parts of the members' app are on (the admin panel's switches, server settings). */
-export type Features = { skillsProjects: boolean }
+export type Features = { skillsProjects: boolean; smsLogin?: boolean }
 
 export function fetchFeatures() {
   return request<{ seatCount: number; features: Features }>('/api/config').then((r) => r.features)
