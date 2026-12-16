@@ -3,11 +3,7 @@ import { adminFetchAccess, adminSetClub, adminUpdateAccess, type AccessSettings 
 import { formatDate } from '../utils'
 import { useShowMore } from '../usePaging'
 
-/**
- * Staff: planB club. One switch turns the rule on or off (it starts off). With it on, a member's own profile
- * opens only for a subscriber or from an address on the allow-list below (the cafe's network). The page also
- * lists the members, where a month of subscription can be given or taken away.
- */
+/** Customer features, club subscriptions and the café's network allow-list. */
 export default function AdminAccessPage() {
   const [access, setAccess] = useState<AccessSettings | null>(null)
   const [error, setError] = useState('')
@@ -38,10 +34,35 @@ export default function AdminAccessPage() {
 
   const on = access.flags.clubSubscription
   const skillsOn = access.flags.skillsProjects
+  const themeOn = access.flags.christmasTheme
   const addIp = (ip: string) => run(() => adminUpdateAccess({ ipWhitelist: [...access.ipWhitelist, ip.trim()] }))
 
   return (
     <div className="access-page">
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <section className="access-card">
+        <header>
+          <div>
+            <h2>تم کریسمس</h2>
+            <p>
+              برف و تزئینات کریسمس را در منو و صفحه‌های کاربران روشن یا خاموش کنید.
+              تغییر به‌صورت خودکار ذخیره می‌شود و تا ۳۰ ثانیه بعد روی صفحه‌های باز هم اعمال می‌شود.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="تم کریسمس"
+            aria-checked={themeOn}
+            className={themeOn ? 'flag-switch on' : 'flag-switch'}
+            disabled={busy}
+            onClick={() => run(() => adminUpdateAccess({ christmasTheme: !themeOn }))}
+          >
+            {themeOn ? 'فعال' : 'غیرفعال'}
+          </button>
+        </header>
+      </section>
+
       <section className="access-card">
         <header>
           <div>
@@ -134,8 +155,6 @@ export default function AdminAccessPage() {
           </button>
         )}
       </section>
-
-      {error && <p className="error-text">{error}</p>}
 
       <section className="access-card">
         <h2>اعضا و اشتراک</h2>

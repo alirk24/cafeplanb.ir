@@ -845,9 +845,10 @@ function requireAdmin(req, res, next) {
 
 // ---------- Staff settings: feature flags and the address allow-list ----------
 
-/** Feature flags and their defaults. A flag is off until the staff turn it on in the admin panel. */
+/** Defaults for settings that the owner has not changed yet. */
 const FLAG_DEFAULTS = {
   clubSubscription: false,
+  christmasTheme: true,
   // Skills (skill profiles and proposals) and projects in the members' app (product owner, 2026-11-23: off
   // for now). Off, the app hides them and the server refuses to make or change any; what exists is kept.
   skillsProjects: false,
@@ -1052,8 +1053,9 @@ app.get('/api/menu/photos/:id', (req, res) => {
 
 app.get('/api/config', (_req, res) => {
   const db = loadDb()
-  // Which parts of the members' app are on (the admin panel's switches).
-  res.json({ seatCount: db.seatCount, features: { skillsProjects: settingsOf(db).flags.skillsProjects, smsLogin: smsAuthEnabled() } })
+  const { skillsProjects, christmasTheme } = settingsOf(db).flags
+  res.set('Cache-Control', 'no-store')
+  res.json({ seatCount: db.seatCount, features: { skillsProjects, christmasTheme, smsLogin: smsAuthEnabled() } })
 })
 
 app.get('/api/skills', (_req, res) => {
@@ -2580,6 +2582,7 @@ app.patch('/api/admin/access', requireAdmin, async (req, res) => {
   const db = loadDb()
   const settings = settingsOf(db)
   if (typeof req.body?.clubSubscription === 'boolean') settings.flags.clubSubscription = req.body.clubSubscription
+  if (typeof req.body?.christmasTheme === 'boolean') settings.flags.christmasTheme = req.body.christmasTheme
   if (typeof req.body?.skillsProjects === 'boolean') settings.flags.skillsProjects = req.body.skillsProjects
   if (Array.isArray(req.body?.ipWhitelist)) {
     const entries = [...new Set(req.body.ipWhitelist.map((e) => String(e).trim()).filter(Boolean))]

@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const DB_JS = path.join(ROOT, 'server', 'db.js')
@@ -32,7 +32,7 @@ function tempDir() {
  */
 function step(dir, body, dbJs = DB_JS) {
   const script = `
-    const db = await import(${JSON.stringify(dbJs)})
+    const db = await import(${JSON.stringify(pathToFileURL(dbJs).href)})
     const out = await (async () => { ${body} })()
     await db.closeDb()
     process.stdout.write('\\n@@' + JSON.stringify(out ?? null))
@@ -60,7 +60,7 @@ const SEED = `
     { id: 'm1', fromUserId: 'u1', createdAt: '2026-11-01T10:00:00.000Z', text: 'سلام' },
     { id: 'm2', fromUserId: 'u2', createdAt: '2026-11-01T10:00:00.000Z', text: 'سلام به تو' },
   ] })
-  s.settings = { menuOrder: ['c1', 'c2'] }
+  s.settings = { menuOrder: ['c1', 'c2'], flags: { christmasTheme: false, skillsProjects: true } }
   s.seatCount = 30
   await db.saveDb(s)
   return s

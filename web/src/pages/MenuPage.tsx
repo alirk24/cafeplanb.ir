@@ -21,6 +21,7 @@ import {
 } from '../api'
 import { ORDERS_CLAIMED_EVENT, readGuestOrderRefs, rememberGuestOrder } from '../guestOrders'
 import CafeIcon, { type CafeIconName } from '../components/CafeIcon'
+import { useFeatures } from '../useFeatures'
 import winterWindow from '../components/winter-window.svg'
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
@@ -79,6 +80,7 @@ function discountAmount(type: 'percent' | 'amount' | undefined, value: number | 
 }
 
 export default function MenuPage() {
+  const { christmasTheme } = useFeatures()
   const navigate = useNavigate()
   const location = useLocation()
   // Sent from the profile to change one of the member's orders (product owner, 2026-11-24): once their orders and
@@ -477,7 +479,7 @@ export default function MenuPage() {
         <main className="wrap">
           <section className="cafe-hero">
             <img className="hero-art" src="/cafe-window.svg" alt="" />
-            <img className="hero-art" src={winterWindow} alt="" />
+            {christmasTheme && <img className="hero-art" src={winterWindow} alt="" />}
             <div className="heroCopy">
               <div className="eyebrow">کافه پلن بی</div>
               <h1>امروز چی میل داری؟</h1>

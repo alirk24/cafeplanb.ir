@@ -1609,9 +1609,9 @@ function adminHeaders() {
   return { 'x-admin-token': getAdminToken() }
 }
 
-/** Staff: the planB club switch, the address allow-list, and members with their subscription. */
+/** Staff: customer feature switches, the address allow-list, and members with their subscription. */
 export type AccessSettings = {
-  flags: { clubSubscription: boolean; skillsProjects: boolean }
+  flags: { clubSubscription: boolean; skillsProjects: boolean; christmasTheme: boolean }
   ipWhitelist: string[]
   members: { id: string; name: string; contact: string; clubUntil: string | null; always: boolean; active: boolean }[]
   /** The address this request reached the server from, to add the cafe's own without looking it up. */
@@ -1622,7 +1622,7 @@ export function adminFetchAccess() {
   return request<AccessSettings>('/api/admin/access', { headers: adminHeaders() })
 }
 
-export function adminUpdateAccess(patch: { clubSubscription?: boolean; skillsProjects?: boolean; ipWhitelist?: string[] }) {
+export function adminUpdateAccess(patch: Partial<AccessSettings['flags']> & { ipWhitelist?: string[] }) {
   return request<AccessSettings>('/api/admin/access', {
     method: 'PATCH',
     headers: adminHeaders(),
@@ -1904,7 +1904,7 @@ export function adminDeleteInvite(id: string, params: { type: 'project' | 'colla
 }
 
 /** Which parts of the members' app are on (the admin panel's switches, server settings). */
-export type Features = { skillsProjects: boolean; smsLogin?: boolean }
+export type Features = { skillsProjects: boolean; christmasTheme: boolean; smsLogin?: boolean }
 
 export function fetchFeatures() {
   return request<{ seatCount: number; features: Features }>('/api/config').then((r) => r.features)

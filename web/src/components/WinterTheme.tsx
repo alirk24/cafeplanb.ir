@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { matchPath, useLocation } from 'react-router-dom'
+import { useFeatures } from '../useFeatures'
 import './WinterTheme.css'
 
 // Stagger the flakes from the first frame. CSS handles the motion without a render loop.
@@ -23,6 +24,13 @@ const flakes = Array.from({ length: 36 }, (_, i) => {
 export default function WinterTheme() {
   const { pathname } = useLocation()
   if (matchPath('/admin/*', pathname) || matchPath('/panel/*', pathname)) return null
+
+  return <CustomerTheme pathname={pathname} />
+}
+
+function CustomerTheme({ pathname }: { pathname: string }) {
+  const { christmasTheme } = useFeatures()
+  if (!christmasTheme) return null
 
   // Keep active boards, conversations and long-form reading clear.
   const edges = ['/play/*', '/fun/:game', '/social/:peerId', '/privacy'].some((route) => matchPath(route, pathname))

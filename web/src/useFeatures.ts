@@ -1,48 +1,63 @@
-import { useEffect, useState } from 'react'
+import { useSyncExternalStore } from 'react'
 import { fetchFeatures, type Features } from './api'
 
-/**
- * The members' app's switches (admin panel › دسترسی). Read once per page load and shared by every component;
- * until the answer comes, the last one seen on this device is used (off the first time), so a part that is
- * off never flashes into view.
- */
 const STORE_KEY = 'planb-features'
-const OFF: Features = { skillsProjects: false }
+const OFF: Features = { skillsProjects: false, christmasTheme: false }
 
 function lastSeen(): Features {
   try {
-    return { ...OFF, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}') }
+    // Restore member controls, but wait for the server before showing seasonal decorations.
+    return { ...OFF, ...JSON.parse(localStorage.getItem(STORE_KEY) || '{}'), christmasTheme: false }
   } catch {
     return OFF
   }
 }
 
-let current: Features = lastSeen()
-let pending: Promise<Features> | null = null
+let current = lastSeen()
+const listeners = new Set<() => void>()
+let timer: number
+let loading = false
 
-function load() {
-  pending ??= fetchFeatures()
-    .then((features) => {
-      current = { ...OFF, ...features }
-      try {
-        localStorage.setItem(STORE_KEY, JSON.stringify(current))
-      } catch {
-        // Private mode: read again next time.
-      }
-      return current
-    })
-    .catch(() => current)
-  return pending
+async function refresh() {
+  if (loading || document.hidden) return
+  loading = true
+  // Keep the last successful settings while offline.
+  const next = await fetchFeatures().catch(() => null)
+  loading = false
+  if (!next || !listeners.size) return
+  if (
+    next.skillsProjects === current.skillsProjects &&
+    next.smsLogin === current.smsLogin &&
+    next.christmasTheme === current.christmasTheme
+  ) return
+
+  current = next
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(current))
+  } catch {
+    // Private mode: read again next time.
+  }
+  listeners.forEach((notify) => notify())
+}
+
+// The menu and decorations share one request and one timer, even on a page with several subscribers.
+function subscribe(notify: () => void) {
+  listeners.add(notify)
+  if (listeners.size === 1) {
+    void refresh()
+    timer = window.setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+  }
+  return () => {
+    listeners.delete(notify)
+    if (!listeners.size) {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      current = { ...current, christmasTheme: false }
+    }
+  }
 }
 
 export function useFeatures(): Features {
-  const [features, setFeatures] = useState(current)
-  useEffect(() => {
-    let live = true
-    load().then((f) => live && setFeatures(f))
-    return () => {
-      live = false
-    }
-  }, [])
-  return features
+  return useSyncExternalStore(subscribe, () => current)
 }
