@@ -54,7 +54,7 @@ export function useShowMore<T>(items: T[], resetKey: unknown = null) {
 }
 
 /** One page of a list as the server sends it. */
-export type ListPage<T> = { items: T[]; hasMore: boolean }
+export type ListPage<T, Meta = undefined> = { items: T[]; hasMore: boolean; meta?: Meta }
 
 /**
  * A list the server sends a page at a time: the first LIST_PAGE_SIZE rows, then the next page each time the
@@ -63,7 +63,8 @@ export type ListPage<T> = { items: T[]; hasMore: boolean }
  * at once, for a refresh after a change. `keyOf` tells rows apart, so a row that moved while the next page was
  * on its way is not shown twice.
  */
-export function usePagedList<T>(read: (offset: number, count: number) => Promise<ListPage<T>>, keyOf: (item: T) => string) {
+export function usePagedList<T, Meta = undefined>(read: (offset: number, count: number) => Promise<ListPage<T, Meta>>, keyOf: (item: T) => string) {
+  const [meta, setMeta] = useState<Meta>()
   const [items, setItems] = useState<T[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -82,6 +83,7 @@ export function usePagedList<T>(read: (offset: number, count: number) => Promise
       const page = await read(0, shown.current)
       if (g !== gen.current) return
       setItems(page.items)
+      setMeta(page.meta)
       setHasMore(page.hasMore)
       setError('')
     } catch (e) {
@@ -113,6 +115,7 @@ export function usePagedList<T>(read: (offset: number, count: number) => Promise
         const known = new Set(prev.map(keyOf))
         return [...prev, ...page.items.filter((item) => !known.has(keyOf(item)))]
       })
+      setMeta(page.meta)
       setHasMore(page.hasMore)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'بارگذاری ناموفق بود')
@@ -122,5 +125,5 @@ export function usePagedList<T>(read: (offset: number, count: number) => Promise
   }, [read, items.length, keyOf])
   const endRef = useNearScreen(hasMore && !loadingMore ? loadMore : null, items.length)
 
-  return { items, hasMore, loading, error, setError, reload, endRef }
+  return { items, setItems, meta: loading ? undefined : meta, hasMore, loading, error, setError, reload, endRef }
 }

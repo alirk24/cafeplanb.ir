@@ -88,6 +88,7 @@ import {
   storeMedia,
   sweepMedia,
 } from './media.js'
+import { filterOrders, publicOrder, staffOrder } from './orderViews.js'
 import { MENU_PHOTO_MAX_BYTES, itemWithPhoto, menuPhotoId, seedMenuPhotos } from './menuPhotos.js'
 import { NEW_GAME_KINDS, applyMove, awaitsMove, kindOf as gameKind, newGame } from './games.js'
 import { STEP as SOCCER_STEP } from '../shared/soccer.js'
@@ -2897,13 +2898,6 @@ function campaignTerms(campaign) {
   }
 }
 
-/** An order as anyone may see it: without the secret that lets a guest's own device change it. */
-function publicOrder(order) {
-  const { guestToken, ...rest } = order
-  void guestToken
-  return rest
-}
-
 app.post('/api/orders', async (req, res) => {
   const { seat, items, note } = req.body || {}
   const db = loadDb()
@@ -3207,13 +3201,11 @@ app.get('/api/admin/orders', requireAdmin, (req, res) => {
     orders = orders.filter((o) => iranDayKey(o.createdAt) === day)
   }
 
-  if (status && status !== 'all') {
-    orders = orders.filter((o) => o.status === status)
-  }
-
-  const page = requestedPage(req, orders)
+  const { orders: matches, counts } = filterOrders(db, orders, req.query.search, status)
+  const page = requestedPage(req, matches)
   res.json({
-    orders: (page ? page.items : orders).map((o) => ({ ...publicOrder(o), customerName: customerNameOf(db, o) })),
+    counts,
+    orders: (page ? page.items : matches).map((o) => ({ ...staffOrder(o), customerName: customerNameOf(db, o) })),
     hasMore: page ? page.hasMore : false,
   })
 })
@@ -3263,7 +3255,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
   if (short) return res.status(409).json({ error: short, code: 'OUT_OF_STOCK' })
   db.orders.unshift(order)
   if (!(await stored(res, db))) return
-  res.status(201).json({ order: publicOrder(order) })
+  res.status(201).json({ order: staffOrder(order) })
 })
 
 /**
@@ -3338,7 +3330,7 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   // Served: its ingredients leave the store; taken back out of "served": they return (inventory.js).
   followOrderStatus(db, order, previous)
   if (!(await stored(res, db))) return
-  res.json({ order: publicOrder(order) })
+  res.json({ order: staffOrder(order) })
 })
 
 /** The staff add or change their own note on an order, separate from the customer's note. */
@@ -3352,7 +3344,7 @@ app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
   order.editedAt = new Date().toISOString()
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: publicOrder(order) })
+  res.json({ order: staffOrder(order) })
 })
 
 /** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
@@ -3368,7 +3360,7 @@ app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   order.paymentType = paymentType
   order.updatedAt = new Date().toISOString()
   if (!(await stored(res, db))) return
-  res.json({ order: publicOrder(order) })
+  res.json({ order: staffOrder(order) })
 })
 
 /** The states in which the staff may still change an order's items and discount (product owner, 2026-11-24). */
@@ -3410,7 +3402,7 @@ app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   order.editedAt = order.updatedAt
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: publicOrder(order) })
+  res.json({ order: staffOrder(order) })
 })
 
 // ---------- The store (انبار): ingredients, recipes, stock moves ----------

@@ -129,7 +129,7 @@ export default function AdminLayout() {
 
   return (
     <AdminAccessContext.Provider value={{ staff: session.staff, permissions: session.permissions }}>
-      <div className="admin-page">
+      <div className={current === '/admin' ? 'admin-page orders-page' : 'admin-page'}>
         <AdminAppBar
           onLogout={handleLogout}
           sections={allowed}

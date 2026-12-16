@@ -20,12 +20,23 @@ import {
   menuPhotoUrl,
 } from '../api'
 import { ORDERS_CLAIMED_EVENT, readGuestOrderRefs, rememberGuestOrder } from '../guestOrders'
+import CafeIcon, { type CafeIconName } from '../components/CafeIcon'
+import './CafePages.css'
 import OrderRating from '../components/OrderRating'
 import { useSocialNotifications } from '../useSocialNotifications'
 import EnamadSeal from '../components/EnamadSeal'
 import OrderPrice from '../components/OrderPrice'
 import type { AppliedDiscount, CartItem, MenuItem, Order, User } from '../types'
 import { formatPrice, formatTime, getSeatFromUrl } from '../utils'
+
+const categoryIcons: Record<string, CafeIconName> = {
+  'همه': 'grid',
+  'قهوه گرم': 'cup',
+  'قهوه سرد': 'cold',
+  'شیک و نوشیدنی': 'shake',
+  'چای و دمنوش': 'tea',
+  'کیک و دسر': 'cake',
+}
 
 /** What a customer reads on their own order. "New" means the staff have not accepted it yet. */
 const MY_ORDER_STATUS: Record<string, string> = {
@@ -83,6 +94,7 @@ export default function MenuPage() {
   const [kept] = useState(keptMenu)
   const [menu, setMenu] = useState<MenuItem[]>(() => kept?.menu ?? [])
   const [cat, setCat] = useState('همه')
+  const [query, setQuery] = useState('')
   const [cart, setCart] = useState<CartItem[]>([])
   const [sheetOpen, setSheetOpen] = useState(false)
   const [note, setNote] = useState('')
@@ -162,7 +174,11 @@ export default function MenuPage() {
     () => categories.slice(1).flatMap((c) => menu.filter((m) => m.category === c)),
     [categories, menu],
   )
-  const filtered = cat === 'همه' ? grouped : menu.filter((m) => m.category === cat)
+  const search = query.trim().toLocaleLowerCase()
+  const filtered = grouped.filter(item =>
+    (cat === 'همه' || item.category === cat) &&
+    (!search || [item.name, item.desc, item.category].some(value => value?.toLocaleLowerCase().includes(search)))
+  )
 
   const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0)
   const cartCount = cart.reduce((s, i) => s + i.qty, 0)
@@ -437,97 +453,101 @@ export default function MenuPage() {
 
   return (
     <div className={`menu-page${barOpen ? ' cart-open' : ''}${kept ? ' from-kept' : ''}`}>
-      <header className="hero-banner" aria-hidden>
-        <BrandPicture />
-      </header>
-      <div className="hero-spacer" aria-hidden>
-        <BrandPicture />
-      </div>
 
-      <div className="app-shell menu-scroll">
-        <Link to="/skills" className="menu-title rise">
-          <span>منو دیجیتال کافه</span>
-          <picture>
-            <source srcSet="/plan-b-dark.png" media="(prefers-color-scheme: dark)" />
-            <img className="menu-title-mark" src="/plan-b-light.png" alt="پلن بی" />
-          </picture>
-        </Link>
-        {error && !sheetOpen && <p className="error-text">{error}</p>}
-
-        <div className="menu-panel">
-          <div className="cats">
-            {categories.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`cat-btn${cat === c ? ' active' : ''}`}
-                onClick={() => setCat(c)}
-              >
-                {c}
+      <div className="cafe-view">
+        <header className="cafe-top">
+          <div className="wrap between">
+            <div className="flex">
+              <Link to="/skills" aria-label="باشگاه پلن بی">
+                <picture>
+                  <source srcSet="/plan-b-dark.png" media="(prefers-color-scheme: dark)" />
+                  <img className="logo" src="/plan-b-light.png" alt="پلن بی" />
+                </picture>
+              </Link>
+              {seat && <span className="seat flex"><CafeIcon name="chair" />صندلی {seat.toLocaleString('fa-IR')}</span>}
+            </div>
+            <button className="action dark" type="button" onClick={() => setSheetOpen(true)}>
+              <CafeIcon name="bag" />
+              {cartCount || !myOrders.length ? 'سبد خرید' : 'سفارش‌های من'}
+              <span className="count">{(cartCount || myOrders.length).toLocaleString('fa-IR')}</span>
+            </button>
+          </div>
+        </header>
+        <main className="wrap">
+          <section className="cafe-hero">
+            <img className="hero-art" src="/cafe-window.svg" alt="" />
+            <div className="heroCopy">
+              <div className="eyebrow">کافه پلن بی</div>
+              <h1>امروز چی میل داری؟</h1>
+              <label className="field">
+                <CafeIcon name="search" />
+                <input type="search" aria-label="جست‌وجو در منو" placeholder="جست‌وجو در منو…"
+                  value={query} onChange={event => setQuery(event.target.value)} />
+              </label>
+            </div>
+          </section>
+          {error && !sheetOpen && <p className="error-text">{error}</p>}
+          <nav className="categories" aria-label="دسته‌بندی منو">
+            {categories.map(c => (
+              <button key={c} type="button" className={cat === c ? 'chip on' : 'chip'} aria-pressed={cat === c}
+                onClick={(event) => {
+                  setCat(c)
+                  const nav = event.currentTarget.parentElement
+                  if (nav && nav.getBoundingClientRect().top <= 1) nav.scrollIntoView()
+                }}>
+                <CafeIcon name={categoryIcons[c] || 'cup'} />{c}
               </button>
             ))}
+          </nav>
+          <div className="between menuTitle">
+            <h2>{search ? 'نتیجهٔ جست‌وجو' : cat === 'همه' ? 'منوی کافه' : cat}</h2>
+            {!loading && <small aria-live="polite">{filtered.length.toLocaleString('fa-IR')} آیتم</small>}
           </div>
-
-          {loading ? (
-            <p className="empty">در حال بارگذاری منو…</p>
-          ) : (
-            <div className="menu-grid">
-              {filtered.map((item, i) => {
+          {loading ? <p className="empty">در حال بارگذاری منو…</p> :
+            filtered.length === 0 ? <p className="empty">آیتمی پیدا نشد.</p> :
+            <div className="product-grid">
+              {filtered.map(item => {
                 const q = qtyOf(item.id)
                 const cap = capOf(item)
                 const out = cap <= 0 && q === 0
+                const photo = item.photo ? menuPhotoUrl(item.photo) : null
                 return (
-                  <article
-                    key={item.id}
-                    className={`menu-row${out ? ' sold-out' : ''}${item.photo ? ' has-photo' : ''}`}
-                    style={{ animationDelay: `${Math.min(i, 8) * 0.04}s` }}
-                  >
-                    {item.photo && (
-                      <img
-                        className="menu-row-photo"
-                        src={menuPhotoUrl(item.photo)}
-                        alt=""
-                        width={76}
-                        height={76}
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    )}
-                    <div>
-                      <h3>{item.name}</h3>
-                      {item.desc && <p>{item.desc}</p>}
-                      <div className="price">{formatPrice(item.price)}</div>
+                  <article key={item.id} className={out ? 'item unavailable' : 'item'}>
+                    <div className="product" key={photo}>
+                      <CafeIcon name={categoryIcons[item.category] || 'cup'} />
+                      {photo && <img src={photo} alt="" loading="lazy" decoding="async"
+                        onLoad={({ currentTarget }) => {
+                          currentTarget.parentElement!.style.backgroundImage = 'url("' + currentTarget.src + '")'
+                        }}
+                        onError={({ currentTarget }) => { currentTarget.hidden = true }}
+                      />}
                     </div>
-                    {out ? (
-                      <span className="menu-sold-out">ناموجود</span>
-                    ) : (
-                      <div className="qty-control">
-                        {q > 0 && (
-                          <>
-                            <button type="button" onClick={() => setQty(item, q - 1)} aria-label="کم">
-                              −
+                    <h3>{item.name}</h3>
+                    {item.desc && <p>{item.desc}</p>}
+                    <div className="between">
+                      <span className="price">{item.price.toLocaleString('fa-IR')} <small>تومان</small></span>
+                      {out ? <span className="menu-sold-out">ناموجود</span> : (
+                        <div className={q ? 'qty' : 'qty add'}>
+                          <button type="button" disabled={q >= cap} onClick={() => setQty(item, q + 1)}
+                            aria-label={q >= cap ? 'حداکثر تعداد ' + item.name : 'افزودن ' + item.name}>
+                            <CafeIcon name="plus" />
+                          </button>
+                          {q > 0 && <>
+                            <b>{q.toLocaleString('fa-IR')}</b>
+                            <button type="button" onClick={() => setQty(item, q - 1)} aria-label={'کم کردن ' + item.name}>
+                              <CafeIcon name="minus" />
                             </button>
-                            <span>{q}</span>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          className={q === 0 ? 'add-fill' : ''}
-                          onClick={() => setQty(item, q + 1)}
-                          disabled={q >= cap}
-                          aria-label={q >= cap ? `بیشتر از ${cap.toLocaleString('fa-IR')} عدد نمی‌شود` : 'اضافه'}
-                        >
-                          +
-                        </button>
-                      </div>
-                    )}
+                          </>}
+                        </div>
+                      )}
+                    </div>
                   </article>
                 )
               })}
             </div>
-          )}
-        </div>
-        <EnamadSeal />
+          }
+          <EnamadSeal />
+        </main>
       </div>
 
       {!sheetOpen &&
@@ -550,26 +570,21 @@ export default function MenuPage() {
           document.body,
         )}
 
-      {/* The bar is there for a cart with something in it, and for a guest who has orders to look at. */}
-      <div className={`cart-bar${barOpen ? ' open' : ''}`}>
-        <div>
-          {cartCount > 0 ? (
-            <>
-              {cartCount} آیتم · <strong>{formatPrice(payable)}</strong>
-            </>
-          ) : (
-            <>{myOrders.length.toLocaleString('fa-IR')} سفارش ثبت‌شده</>
-          )}
-        </div>
-        <button className="btn btn-primary" type="button" onClick={() => setSheetOpen(true)}>
-          {cartCount > 0 ? 'مشاهده سبد' : 'سفارش‌های من'}
+      {barOpen && !sheetOpen && (
+        <button className="menu-checkout" type="button" onClick={() => setSheetOpen(true)}>
+          <CafeIcon name="bag" />
+          {cartCount > 0 ? <>سبد خرید ({cartCount.toLocaleString('fa-IR')}) <strong>{formatPrice(payable)}</strong></>
+            : <>سفارش‌های من ({myOrders.length.toLocaleString('fa-IR')})</>}
         </button>
-      </div>
+      )}
 
       {sheetOpen && (
         <>
           <div className="sheet-backdrop" onClick={() => !submitting && closeSheet()} />
-          <div className="sheet" role="dialog" aria-modal>
+          <div className="sheet" role="dialog" aria-label="سبد و سفارش‌ها" aria-modal>
+            <button className="cart-close" aria-label="بستن" type="button" disabled={submitting} onClick={closeSheet}>
+              <CafeIcon name="close" />
+            </button>
             {(cart.length > 0 || editingId) && (
               <>
                 <h2>{editingId ? 'ویرایش سفارش' : 'سبد سفارش'}</h2>
@@ -775,18 +790,5 @@ export default function MenuPage() {
         </>
       )}
     </div>
-  )
-}
-
-/**
- * The café's poster. Both versions have no background of their own, so the page colour shows through and the
- * picture sits on the menu in either theme: navy drawing on the light page, cream drawing on the dark one.
- */
-function BrandPicture() {
-  return (
-    <picture>
-      <source srcSet="/brand-dark.svg" media="(prefers-color-scheme: dark)" />
-      <img src="/brand-light.svg" alt="" />
-    </picture>
   )
 }

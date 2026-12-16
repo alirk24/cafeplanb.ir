@@ -1698,15 +1698,16 @@ export function fetchFeedback(stars: string, range: ListRange) {
   })
 }
 
-export function fetchOrders(params: { day?: string; status?: string } = {}, range?: ListRange) {
+export function fetchOrders(params: { day?: string; status?: string; search?: string } = {}, range?: ListRange) {
   const q = new URLSearchParams()
+  if (params.search) q.set('search', params.search)
   if (params.day) q.set('day', params.day)
   if (params.status) q.set('status', params.status)
   if (range) {
     q.set('limit', String(range.count))
     q.set('offset', String(range.offset))
   }
-  return request<{ orders: Order[]; hasMore?: boolean }>(`/api/admin/orders?${q}`, {
+  return request<{ orders: Order[]; hasMore?: boolean; counts?: Record<OrderStatus | 'all', number> }>(`/api/admin/orders?${q}`, {
     headers: adminHeaders(),
   })
 }
