@@ -116,6 +116,14 @@ body:has(.winter-snow) .menu-social-fab::after {
   transform: rotate(23deg);
 }
 
+/* Keep the leaves clear of the two-tone club logo. */
+body:has(.winter-snow) .menu-social-fab::after {
+  width: 24px;
+  height: 19px;
+  right: -6px;
+  top: -10px;
+}
+
 .winter-snow ~ .skills-page .social-chat-head .social-chat-peer::after {
   width: 22px;
   height: 18px;

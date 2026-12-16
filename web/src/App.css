@@ -510,15 +510,11 @@
   border-radius: var(--field-radius);
   display: grid;
   place-items: center;
-  /* Glass like the round buttons, the capsules and the bottom bar, but in the accent orange: see-through and
-     blurring what passes behind it, with a white icon. */
-  background: rgba(232, 90, 42, 0.78);
-  backdrop-filter: blur(18px) saturate(1.4);
-  color: #fff;
+  /* Keep the orange and navy mark on cream in both colour schemes. */
+  background: #fffaf0;
+  border: 2px solid var(--sun);
   text-decoration: none;
-  box-shadow:
-    0 0 0 0.5px rgba(255, 255, 255, 0.25) inset,
-    0 6px 18px rgba(232, 90, 42, 0.3);
+  box-shadow: 0 3px 12px rgba(var(--shadow-rgb), 0.18);
   transition: transform 0.2s ease, bottom 0.35s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease;
 }
 
@@ -538,9 +534,15 @@
   transform: scale(1.05);
 }
 
-.menu-social-fab svg {
-  width: 1.55rem;
-  height: 1.55rem;
+.menu-social-fab img {
+  width: 1.5rem;
+  height: 2rem;
+  object-fit: contain;
+}
+
+.menu-social-fab:focus-visible {
+  outline: 2px solid var(--navy);
+  outline-offset: 3px;
 }
 
 /* Something is waiting in the chats: the button's round background pulses — it swells a little and a ring of
@@ -8129,7 +8131,7 @@ select:focus-visible {
     right: max(0px, var(--menu-side));
   }
 
-  /* The chat button, 32px in from the column's right edge; the community bar folds into the same spot. */
+  /* The club button, 32px in from the column's right edge; the community bar folds into the same spot. */
   .menu-social-fab {
     right: max(32px, calc(var(--menu-side) + 32px));
   }

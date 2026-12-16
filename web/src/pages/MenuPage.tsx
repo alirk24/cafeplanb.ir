@@ -22,6 +22,7 @@ import {
 import { ORDERS_CLAIMED_EVENT, readGuestOrderRefs, rememberGuestOrder } from '../guestOrders'
 import CafeIcon, { type CafeIconName } from '../components/CafeIcon'
 import { useFeatures } from '../useFeatures'
+import clubLogo from '../components/planb-club.svg'
 import winterWindow from '../components/winter-window.svg'
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
@@ -162,9 +163,10 @@ export default function MenuPage() {
       })
   }, [])
 
-  // Unread messages and Doz turns waiting in the chats: the chat button pulses while there are any.
+  // The club button pulses for unread messages and waiting game turns.
   const notifications = useSocialNotifications(Boolean(user))
   const waiting = notifications.unread + notifications.dozTurns
+  const clubLabel = user ? 'پیام‌های پلن بی کلاب' : 'ورود به پلن بی کلاب'
 
   const categories = useMemo(() => {
     const set = new Set(menu.map((m) => m.category))
@@ -561,15 +563,10 @@ export default function MenuPage() {
             // The bottom bar on the next page opens out of this button.
             state={{ fromMenuButton: true }}
             className={`menu-social-fab${barOpen ? ' above-cart' : ''}${waiting > 0 ? ' has-news' : ''}`}
-            aria-label={waiting > 0 ? `سوشال، ${waiting.toLocaleString('fa-IR')} اعلان جدید` : 'سوشال'}
+            title={clubLabel}
+            aria-label={waiting > 0 ? `${clubLabel}، ${waiting.toLocaleString('fa-IR')} اعلان جدید` : clubLabel}
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <path
-                d="M12 4.4c4.5 0 8.1 2.95 8.1 6.6s-3.6 6.6-8.1 6.6c-.95 0-1.86-.13-2.7-.38L5.2 19.2l1.05-3.5C4.85 14.5 3.9 12.85 3.9 11c0-3.65 3.6-6.6 8.1-6.6z"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <img src={clubLogo} alt="" />
           </Link>,
           document.body,
         )}
