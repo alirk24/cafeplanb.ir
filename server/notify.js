@@ -1,4 +1,4 @@
-import { notifyByEmail, render } from './mail.js'
+import { clubBrand, notifyByEmail, render } from './mail.js'
 import { mobileOf, sendNoticeSms } from './sms.js'
 
 /**
@@ -9,11 +9,11 @@ import { mobileOf, sendNoticeSms } from './sms.js'
  * name. The staff can change them in the admin panel, beside the emails.
  */
 export const DEFAULT_SMS_TEXTS = {
-  projectInvite: 'سوشال کلاب: {{fromName}} تو را به پروژه «{{projectTitle}}» دعوت کرده.',
-  collabRequest: 'سوشال کلاب: {{fromName}} برای همکاری با تو درخواست فرستاده.',
-  collabAccepted: 'سوشال کلاب: {{fromName}} درخواست همکاری‌ات را پذیرفت.',
-  joinAccepted: 'سوشال کلاب: درخواستت برای «{{projectTitle}}» قبول شد.',
-  similarSkills: 'سوشال کلاب: چند نفر با مهارت نزدیک به تو در سوشال کلاب هستند.',
+  projectInvite: 'پلن B کلاب: {{fromName}} تو را به پروژه «{{projectTitle}}» دعوت کرده.',
+  collabRequest: 'پلن B کلاب: {{fromName}} برای همکاری با تو درخواست فرستاده.',
+  collabAccepted: 'پلن B کلاب: {{fromName}} درخواست همکاری‌ات را پذیرفت.',
+  joinAccepted: 'پلن B کلاب: درخواستت برای «{{projectTitle}}» قبول شد.',
+  similarSkills: 'پلن B کلاب: چند نفر با مهارت نزدیک به تو در پلن B کلاب هستند.',
 }
 
 /** Where the staff's own texts come from (the settings record); none until the server sets it. */
@@ -26,7 +26,7 @@ export function useSmsTexts(read) {
 /** The text a message of `kind` is sent with: the staff's, where they wrote one, else the original. */
 export function smsTextFor(kind) {
   const own = readOverrides()?.[kind]
-  return typeof own === 'string' && own.trim() ? own : DEFAULT_SMS_TEXTS[kind] || ''
+  return typeof own === 'string' && own.trim() ? clubBrand(own) : DEFAULT_SMS_TEXTS[kind] || ''
 }
 
 /** Whether a member gets text messages: they signed up with a mobile number and have not turned them off. */

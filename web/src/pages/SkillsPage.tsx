@@ -346,7 +346,7 @@ export default function SkillsPage() {
         {/* The same top row as a chat: the title in the middle, back where the chat has it. */}
         <header className="auth-head">
           <span className="auth-head-spacer" aria-hidden />
-          <h1>به سوشال کلاب خوش آمدید</h1>
+          <h1>به پلن B کلاب خوش آمدید</h1>
           <BackButton label="بازگشت به منو" to="/" />
         </header>
         <div className="app-shell">

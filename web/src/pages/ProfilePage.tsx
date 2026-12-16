@@ -607,7 +607,7 @@ export default function ProfilePage() {
               {!contact.includes('@') && (
                 <div className="profile-email-setting">
                   <div>
-                    <strong>پیامک‌های سوشال کلاب</strong>
+                    <strong>پیامک‌های پلن B کلاب</strong>
                     <p>دعوت به پروژه، درخواست همکاری و پذیرفته‌شدن درخواست‌ها به شماره‌ات هم پیامک می‌شود.</p>
                   </div>
                   <button
