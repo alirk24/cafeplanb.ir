@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 270" fill="none">
+  <!-- This layer shares the menu illustration's coordinates. -->
+  <!-- A soft red cap on the café cat. -->
+  <g stroke="#1b2948" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#db3435" d="M103 153Q116 109 152 119Q179 123 188 174L131 165L136 139Q122 141 103 153Z"/>
+    <path d="M136 139l9-4" stroke-width="3"/>
+    <path fill="#fff9eb" d="M128 154Q154 154 190 168Q199 172 194 182Q192 188 183 184Q155 173 127 172Q118 171 120 162Q121 154 128 154Z"/>
+    <circle cx="104" cy="154" r="11" fill="#fff9eb"/>
+  </g>
+  <path d="M142 125q13-1 21 7" stroke="#fa7763" stroke-width="4" stroke-linecap="round"/>
+  <!-- Berries on the existing plant. -->
+  <g fill="#ee5044" stroke="#1b2948" stroke-width="2">
+    <circle cx="487" cy="152" r="8"/><circle cx="504" cy="151" r="7"/><circle cx="495" cy="163" r="8"/>
+  </g>
+  <path d="M484 150h1m16-1h1m-10 12h1" stroke="#fff0b8" stroke-width="3" stroke-linecap="round"/>
+</svg>

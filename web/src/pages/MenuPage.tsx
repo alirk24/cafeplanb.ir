@@ -21,6 +21,7 @@ import {
 } from '../api'
 import { ORDERS_CLAIMED_EVENT, readGuestOrderRefs, rememberGuestOrder } from '../guestOrders'
 import CafeIcon, { type CafeIconName } from '../components/CafeIcon'
+import winterWindow from '../components/winter-window.svg'
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
 import { useSocialNotifications } from '../useSocialNotifications'
@@ -476,6 +477,7 @@ export default function MenuPage() {
         <main className="wrap">
           <section className="cafe-hero">
             <img className="hero-art" src="/cafe-window.svg" alt="" />
+            <img className="hero-art" src={winterWindow} alt="" />
             <div className="heroCopy">
               <div className="eyebrow">کافه پلن بی</div>
               <h1>امروز چی میل داری؟</h1>

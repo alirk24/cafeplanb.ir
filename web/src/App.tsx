@@ -39,6 +39,7 @@ import AdminCampaignsPage from './pages/AdminCampaignsPage'
 import AdminAccessPage from './pages/AdminAccessPage'
 import PrivacyPage from './pages/PrivacyPage'
 import UpdateBanner from './components/UpdateBanner'
+import WinterTheme from './components/WinterTheme'
 
 /** Old links to Doz's own page land on the game page (2026-11-25), where every two-player game now is. */
 function DozRedirect() {
@@ -69,6 +70,7 @@ export default function App() {
   return (
     <HashRouter>
       <UpdateBanner />
+      <WinterTheme />
       <Routes>
         <Route path="/" element={<MenuPage />} />
         <Route path="/profile" element={<ProfilePage />} />

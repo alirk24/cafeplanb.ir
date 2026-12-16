@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 64" fill="none">
+  <defs>
+    <g id="bulb">
+      <circle cy="9" r="12" fill="currentColor" opacity=".16"/>
+      <path d="M0 0v6" stroke="#386254" stroke-width="5"/>
+      <path fill="currentColor" d="M-4 5Q-9 18 0 19 9 18 4 5Z"/>
+      <path d="M-2 9v3" stroke="#fff9eb" stroke-linecap="round" stroke-width="2"/>
+    </g>
+  </defs>
+  <!-- A string of little lights above the window. -->
+  <path d="M-4 9Q68 65 158 15Q238 63 315 16Q392 71 464-4" stroke="#487563" stroke-width="2.5"/>
+  <use href="#bulb" transform="translate(22 25) rotate(25)" color="#ffd16a"/>
+  <use href="#bulb" transform="translate(59 36) rotate(10)" color="#ef5542"/>
+  <use href="#bulb" transform="translate(98 37) rotate(-6)" color="#ffcf68"/>
+  <use href="#bulb" transform="translate(134 27) rotate(-21)" color="#67bb99"/>
+  <use href="#bulb" transform="translate(178 25) rotate(18)" color="#e6493d"/>
+  <use href="#bulb" transform="translate(216 37) rotate(8)" color="#e9a430"/>
+  <use href="#bulb" transform="translate(254 38) rotate(-6)" color="#39896b"/>
+  <use href="#bulb" transform="translate(291 28) rotate(-16)" color="#e6493d"/>
+  <use href="#bulb" transform="translate(337 29) rotate(18)" color="#eda531"/>
+  <use href="#bulb" transform="translate(374 39)" color="#f34f3c"/>
+  <use href="#bulb" transform="translate(410 35) rotate(-14)" color="#ffc35b"/>
+  <use href="#bulb" transform="translate(444 14) rotate(-29)" color="#67bb99"/>
+</svg>

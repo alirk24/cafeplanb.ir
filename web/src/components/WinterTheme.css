@@ -1,0 +1,125 @@
+/* Decorative only. Keep sheets, navigation and floating controls above the snow. */
+.winter-snow {
+  position: fixed;
+  inset: 1px 1px 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+}
+
+.winter-snow > span {
+  position: absolute;
+  top: -18px;
+  left: var(--x);
+  --sway: var(--wave);
+  width: 4px;
+  height: 4px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 2px 1px #80afd46e;
+  opacity: 0.8;
+  animation: winter-drift linear infinite;
+}
+
+.winter-snow > span:nth-child(3n) {
+  width: 6px;
+  height: 6px;
+  opacity: 0.62;
+}
+
+.winter-snow > span:nth-child(4n + 1) {
+  width: 14px;
+  height: 14px;
+  background: url('./snowflake.svg') center / contain no-repeat;
+  box-shadow: none;
+}
+
+.winter-snow > span:nth-child(8n + 5) {
+  width: 11px;
+  height: 11px;
+}
+
+@keyframes winter-drift {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(var(--sway), 25vh, 0) rotate(38deg);
+  }
+  50% {
+    transform: translate3d(0, 50vh, 0) rotate(76deg);
+  }
+  75% {
+    transform: translate3d(calc(-1 * var(--sway)), 75vh, 0) rotate(114deg);
+  }
+  100% {
+    transform: translate3d(0, calc(100vh + 30px), 0) rotate(152deg);
+  }
+}
+
+@media (max-width: 720px) {
+  .winter-snow > span:nth-child(n + 19) {
+    display: none;
+  }
+}
+
+.winter-snow.edges > span:nth-child(n + 9) {
+  display: none;
+}
+.winter-snow.edges > span {
+  left: 1%;
+  --sway: 4px;
+}
+.winter-snow.edges > span:nth-child(n + 5) {
+  left: auto;
+  right: 1%;
+}
+
+@media (prefers-reduced-motion: reduce), print {
+  .winter-snow {
+    display: none;
+  }
+}
+
+/* Hang the lights from the banner, even when the illustration scales down on a phone. */
+.winter-snow ~ .menu-page .cafe-hero::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: min(49%, 446px);
+  aspect-ratio: 464 / 64;
+  background: url('./winter-lights.svg') left top / contain no-repeat;
+}
+
+/* Use existing empty space opposite the back buttons, without changing header sizes. */
+.winter-snow ~ :is(.skills-page, .legal-page) .auth-head-spacer,
+.winter-snow ~ :is(.solo-page, .game-page) .game-bar > .round-btn-spacer {
+  height: var(--field-height);
+  background: url('./holly.svg') center / 36px auto no-repeat;
+}
+
+.winter-snow ~ .skills-page .community-bottomnav:not(.folded)::after,
+.winter-snow ~ .skills-page .social-chat-head .social-chat-peer::after,
+body:has(.winter-snow) .menu-social-fab::after {
+  content: '';
+  position: absolute;
+  width: 28px;
+  height: 22px;
+  right: -4px;
+  top: -8px;
+  pointer-events: none;
+  background: url('./holly.svg') center / contain no-repeat;
+  transform: rotate(23deg);
+}
+
+.winter-snow ~ .skills-page .social-chat-head .social-chat-peer::after {
+  width: 22px;
+  height: 18px;
+  top: auto;
+  bottom: -4px;
+  transform: rotate(-14deg);
+}
