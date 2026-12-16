@@ -81,6 +81,8 @@ const RULES = [
   ['GET', /^\/feedback$/, 'orders.view', null],
   ['POST', /^\/orders$/, 'orders.edit', 'ثبت سفارش از پنل'],
   ['PATCH', /^\/orders\/[^/]+$/, 'orders.edit', 'تغییر وضعیت سفارش'],
+  ['PATCH', /^\/orders\/[^/]+\/note$/, 'orders.edit', 'ویرایش یادداشت کافه'],
+  ['PATCH', /^\/orders\/[^/]+\/payment$/, 'orders.edit', 'تغییر نوع پرداخت سفارش'],
   ['PUT', /^\/orders\/[^/]+\/contents$/, 'orders.edit', 'ویرایش سفارش و تخفیف'],
   ['POST', /^\/menu$/, 'menu.edit', 'افزودن آیتم منو'],
   ['PUT', /^\/menu\/order$/, 'menu.edit', 'جابه‌جایی ترتیب منو'],
