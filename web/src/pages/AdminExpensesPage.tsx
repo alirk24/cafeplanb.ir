@@ -567,7 +567,7 @@ function MonthlyBreakdown({ month, months, onSelect }: {
         </table>
       </div>
       <p className="inventory-meta profit-explain">
-        مبالغ بر اساس تاریخ ثبت سفارش و روش پرداخت فعلی‌اند. در نسخه‌های قبلی، کارت‌خوان روش پیش‌فرض بود؛ برای تأیید دریافت وجه، رسید را بررسی کنید.
+        مبالغ بر اساس تاریخ ثبت سفارش و روش پرداخت فعلی‌اند. کارت‌خوان برای سفارش‌های قدیمی بدون روش پرداخت به‌صورت پیش‌فرض ثبت شده است. برای تأیید دریافت وجه، رسید را بررسی کنید.
       </p>
       {(estimated > 0 || incomplete > 0 || unverified > 0) && (
         <div className="profit-cost-quality">

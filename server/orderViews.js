@@ -18,6 +18,19 @@ export function recordedPaymentType(order) {
   return PAYMENT_TYPES.includes(order.paymentType) ? order.paymentType : 'unrecorded'
 }
 
+/** Fill legacy blanks once, preserving the distinction between a default and a staff entry. */
+export function backfillMissingPaymentTypes(orders) {
+  let count = 0
+  for (const order of orders) {
+    const type = order.paymentType
+    if (type != null && (typeof type !== 'string' || type.trim() !== '')) continue
+    order.paymentType = 'pos'
+    order.paymentTypeDefaulted = true
+    count += 1
+  }
+  return count
+}
+
 const iranDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' })
 const recentDays = { today: 1, yesterday: 2, 'last-7': 7, 'last-30': 30 }
 

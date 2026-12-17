@@ -247,6 +247,7 @@ export default function OrdersPage() {
               </small>
             )}
             {o.cancelledBy === 'customer' && <small>لغو توسط مشتری</small>}
+            {o.paymentTypeDefaulted && <small>روش پرداخت پیش‌فرض: کارت‌خوان</small>}
           </div>
           <div className="flex">
             <Status order={o} />

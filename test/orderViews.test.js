@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filterOrders, publicOrder, staffOrder } from '../server/orderViews.js'
+import { backfillMissingPaymentTypes, filterOrders, publicOrder, staffOrder } from '../server/orderViews.js'
 
 const db = { users: [{ id: 'u', name: 'کیان' }], profiles: [{ id: 'p', name: 'نازنین' }] }
 const orders = [
@@ -48,4 +48,18 @@ test('day and payment filters use Tehran dates and count matching orders across 
   assert.deepEqual(filterOrders(db, dated, { day: 'last-7' }, now).orders, dated.slice(0, 4))
   assert.deepEqual(filterOrders(db, dated, { day: 'last-30', paymentType: 'pos' }, now).orders, [dated[4]])
   assert.deepEqual(filterOrders(db, dated, { paymentType: 'unrecorded' }, now).orders, [dated[3]])
+})
+
+test('the legacy payment backfill sets blanks to POS and preserves saved choices', () => {
+  const blankOrders = [{}, { paymentType: undefined }, { paymentType: null }, { paymentType: '' }, { paymentType: ' ' }]
+  const existing = ['pos', 'cash', 'card', 'unpaid', 'custom'].map((paymentType) => ({ paymentType }))
+  const records = [...blankOrders, ...existing]
+
+  assert.equal(backfillMissingPaymentTypes(records), blankOrders.length)
+  for (const order of blankOrders) {
+    assert.deepEqual(order, { paymentType: 'pos', paymentTypeDefaulted: true })
+  }
+  assert.deepEqual(existing, ['pos', 'cash', 'card', 'unpaid', 'custom'].map((paymentType) => ({ paymentType })))
+  assert.equal(backfillMissingPaymentTypes(records), 0)
+  assert.equal(filterOrders({}, records, { paymentType: 'pos' }).orders.length, blankOrders.length + 1)
 })

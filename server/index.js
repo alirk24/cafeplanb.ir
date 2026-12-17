@@ -88,7 +88,7 @@ import {
   storeMedia,
   sweepMedia,
 } from './media.js'
-import { filterOrders, iranDayKey, PAYMENT_TYPES, publicOrder, staffOrder } from './orderViews.js'
+import { backfillMissingPaymentTypes, filterOrders, iranDayKey, PAYMENT_TYPES, publicOrder, staffOrder } from './orderViews.js'
 import { MENU_PHOTO_MAX_BYTES, itemWithPhoto, menuPhotoId, seedMenuPhotos } from './menuPhotos.js'
 import { NEW_GAME_KINDS, applyMove, awaitsMove, kindOf as gameKind, newGame } from './games.js'
 import { STEP as SOCCER_STEP } from '../shared/soccer.js'
@@ -3421,6 +3421,7 @@ app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
     return res.status(400).json({ error: '??? ?????? ???????' })
   }
   order.paymentType = paymentType
+  if (order.paymentTypeDefaulted) order.paymentTypeDefaulted = false
   order.updatedAt = new Date().toISOString()
   if (!(await stored(res, db))) return
   res.json({ order: staffOrder(order) })
@@ -5733,6 +5734,7 @@ async function start() {
     db.staff = buildDefaultStaff()
   }
   const dirty = ensureDbShape(db)
+  const defaultedPayments = backfillMissingPaymentTypes(db.orders)
   // Staff accounts per person (2026-11-22): an owner account with the old admin password, the rest wait.
   if (migrateStaff(db, ADMIN_PASSWORD)) {
     console.log('Staff: owner account ready (username "owner", the admin password); other accounts need a new password')
@@ -5762,8 +5764,11 @@ async function start() {
   // The printed menu's drawn pictures, once (menuPhotos.js).
   const photos = await seedMenuPhotos(db, defaultMenu)
   if (photos) console.log(`Menu: ${photos} item(s) got their sample photo`)
-  if (dirty || seeded || photos || orphans.length || botMade || xpGiven || codesGiven || info.imported) await saveDb(db)
+  if (dirty || defaultedPayments || seeded || photos || orphans.length || botMade || xpGiven || codesGiven || info.imported) {
+    await saveDb(db)
+  }
   await flushDb()
+  if (defaultedPayments) console.log(`Orders: defaulted ${defaultedPayments} missing payment methods to POS`)
   const swept = sweepMedia(db)
   if (swept) console.log(`Media: removed ${swept} file(s) no message uses`)
   const server = app.listen(PORT, () => {
