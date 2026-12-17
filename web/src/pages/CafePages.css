@@ -501,6 +501,59 @@ body:has(dialog.detail[open]) {
   background: var(--paper);
   border: 1px solid var(--line);
 }
+.cafe-view .order-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 10px clamp(12px, 2vw, 19px) 0;
+}
+.cafe-view .order-filter-fields > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.cafe-view .order-filter-fields :is(select, input) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 6px 10px;
+  background: var(--paper);
+  color: var(--navy);
+  font-size: 16px;
+}
+.cafe-view .order-filter-fields input {
+  direction: ltr;
+  font-family: inherit;
+}
+.cafe-view .order-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin-top: 4px;
+}
+.cafe-view .payment-tag {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tint);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.cafe-view .payment-tag[data-payment='unpaid'] {
+  border-color: #e8b596;
+  background: #fff0df;
+  color: #893813;
+}
+.cafe-view .payment-tag[data-payment='unrecorded'] {
+  background: transparent;
+  color: var(--dim);
+}
 .cafe-view .filters {
   border-bottom: 1px solid var(--line);
   padding: 0 19px;
@@ -718,7 +771,7 @@ body:has(dialog.detail[open]) {
 }
 .cafe-view .payment {
   display: grid;
-  grid-template-columns: 1fr 0.85fr 1.35fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
 .cafe-view .payment button {
@@ -1048,9 +1101,6 @@ body:has(dialog.detail[open]) {
     border-radius: 17px;
   }
 }
-.cafe-view .listHeader select {
-  width: auto;
-}
 /* Override the app-wide high-specificity pill styling inside our search labels. */
 .cafe-view .field input[type='search'] {
   direction: rtl;
@@ -1103,9 +1153,6 @@ body:has(dialog.detail[open]) {
   white-space: pre-wrap;
 }
 @media (max-width: 680px) {
-  .cafe-view .listHeader select {
-    padding-inline: 6px;
-  }
   .cafe-view .listHeader .circle {
     width: 30px;
   }
@@ -1183,6 +1230,11 @@ body:has(dialog.detail[open]) {
   }
   .cafe-view .field input::placeholder {
     color: #aab8cd;
+  }
+  .cafe-view .payment-tag[data-payment='unpaid'] {
+    border-color: #90542e;
+    background: #493123;
+    color: #ffcda9;
   }
   .cafe-view .order:hover,
   .cafe-view .payment button.active {

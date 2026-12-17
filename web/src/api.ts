@@ -10,6 +10,7 @@ import type {
   MenuItem,
   Order,
   OrderStatus,
+  PaymentType,
   ProfileAccess,
   Project,
   ProjectInvite,
@@ -1705,10 +1706,14 @@ export function fetchFeedback(stars: string, range: ListRange) {
   })
 }
 
-export function fetchOrders(params: { day?: string; status?: string; search?: string } = {}, range?: ListRange) {
+export function fetchOrders(
+  params: { day?: string; status?: OrderStatus | 'all'; search?: string; paymentType?: PaymentType | 'unrecorded' | '' } = {},
+  range?: ListRange,
+) {
   const q = new URLSearchParams()
   if (params.search) q.set('search', params.search)
   if (params.day) q.set('day', params.day)
+  if (params.paymentType) q.set('paymentType', params.paymentType)
   if (params.status) q.set('status', params.status)
   if (range) {
     q.set('limit', String(range.count))
@@ -1770,7 +1775,7 @@ export function updateOrderNote(id: string, note: string) {
 }
 
 /** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
-export function updateOrderPayment(id: string, paymentType: 'pos' | 'cash' | 'card') {
+export function updateOrderPayment(id: string, paymentType: PaymentType) {
   return request<{ order: Order }>(`/api/admin/orders/${id}/payment`, {
     method: 'PATCH',
     headers: adminHeaders(),

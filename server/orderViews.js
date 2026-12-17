@@ -12,6 +12,16 @@ export function publicOrder(order) {
   return rest
 }
 
+export const PAYMENT_TYPES = ['pos', 'cash', 'card', 'unpaid']
+
+const iranDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' })
+const recentDays = { today: 1, yesterday: 2, 'last-7': 7, 'last-30': 30 }
+
+export function iranDayKey(iso) {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : iranDateFormatter.format(date)
+}
+
 function orderSearchText(value) {
   return String(value ?? '').toLowerCase()
     .replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
@@ -19,8 +29,28 @@ function orderSearchText(value) {
     .replace(/ي/g, 'ی').replace(/ك/g, 'ک')
 }
 
-/** Count matching orders across all tabs before the status filter and pagination. */
-export function filterOrders(db, orders, query, status) {
+/** Apply date, payment and search before counting statuses or selecting a page. */
+export function filterOrders(db, orders, { day, paymentType, search: query, status } = {}, now = new Date()) {
+  if (Object.hasOwn(recentDays, day)) {
+    const today = iranDayKey(now)
+    const firstDay = new Date(today + 'T00:00:00Z')
+    firstDay.setUTCDate(firstDay.getUTCDate() - recentDays[day] + 1)
+    const start = firstDay.toISOString().slice(0, 10)
+    const end = day === 'yesterday' ? start : today
+    orders = orders.filter((order) => {
+      const key = iranDayKey(order.createdAt)
+      return key >= start && key <= end
+    })
+  } else if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    orders = orders.filter((order) => iranDayKey(order.createdAt) === day)
+  }
+
+  if (paymentType === 'unrecorded') {
+    orders = orders.filter((order) => !PAYMENT_TYPES.includes(order.paymentType))
+  } else if (PAYMENT_TYPES.includes(paymentType)) {
+    orders = orders.filter((order) => order.paymentType === paymentType)
+  }
+
   const search = typeof query === 'string' ? orderSearchText(query.trim()) : ''
   if (search) {
     const members = new Map((db.users || []).map((user) => [user.id, user.name]))

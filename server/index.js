@@ -88,7 +88,7 @@ import {
   storeMedia,
   sweepMedia,
 } from './media.js'
-import { filterOrders, publicOrder, staffOrder } from './orderViews.js'
+import { filterOrders, iranDayKey, PAYMENT_TYPES, publicOrder, staffOrder } from './orderViews.js'
 import { MENU_PHOTO_MAX_BYTES, itemWithPhoto, menuPhotoId, seedMenuPhotos } from './menuPhotos.js'
 import { NEW_GAME_KINDS, applyMove, awaitsMove, kindOf as gameKind, newGame } from './games.js'
 import { STEP as SOCCER_STEP } from '../shared/soccer.js'
@@ -949,10 +949,6 @@ function startOfDay(d = new Date()) {
   const x = new Date(d)
   x.setHours(0, 0, 0, 0)
   return x
-}
-
-function iranDayKey(iso) {
-  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' })
 }
 
 const app = express()
@@ -3013,7 +3009,7 @@ app.post('/api/orders', async (req, res) => {
     seat: seatNum,
     items: normalized,
     note: typeof note === 'string' ? note.slice(0, 200) : '',
-    paymentType: 'pos',
+    paymentType: 'unpaid',
     subtotal,
     total: subtotal - discountAmount,
     ...(campaign ? { ...campaignTerms(campaign), discountAmount } : {}),
@@ -3268,17 +3264,7 @@ app.post('/api/guest/orders/:id/review', async (req, res) => {
 
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
   const db = loadDb()
-  const { day, status } = req.query
-  let orders = db.orders
-
-  if (day === 'today') {
-    const key = iranDayKey(new Date().toISOString())
-    orders = orders.filter((o) => iranDayKey(o.createdAt) === key)
-  } else if (typeof day === 'string' && day.length === 10) {
-    orders = orders.filter((o) => iranDayKey(o.createdAt) === day)
-  }
-
-  const { orders: matches, counts } = filterOrders(db, orders, req.query.search, status)
+  const { orders: matches, counts } = filterOrders(db, db.orders, req.query)
   const page = requestedPage(req, matches)
   res.json({
     counts,
@@ -3314,7 +3300,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
     seat: seatNum,
     items: picked.lines,
     note: typeof body.note === 'string' ? body.note.slice(0, 200) : '',
-    paymentType: 'pos',
+    paymentType: 'unpaid',
     userId: null,
     profileId: null,
     skillName: null,
@@ -3431,7 +3417,7 @@ app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   if (!order) return res.status(404).json({ error: '????? ???? ???' })
 
   const { paymentType } = req.body || {}
-  if (!['pos', 'cash', 'card'].includes(paymentType)) {
+  if (!PAYMENT_TYPES.includes(paymentType)) {
     return res.status(400).json({ error: '??? ?????? ???????' })
   }
   order.paymentType = paymentType

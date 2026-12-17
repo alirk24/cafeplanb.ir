@@ -49,6 +49,8 @@ export type AppliedDiscount = {
 
 export type OrderStatus = 'new' | 'preparing' | 'ready' | 'done' | 'cancelled'
 
+export type PaymentType = 'pos' | 'cash' | 'card' | 'unpaid'
+
 export type Order = {
   id: string
   seat: number | null
@@ -76,7 +78,7 @@ export type Order = {
   /** A note the staff added in the admin panel, separate from the customer's note. */
   adminNote?: string
   /** How the customer paid: pos (default), cash (????), or card (???? ?? ????). */
-  paymentType?: 'pos' | 'cash' | 'card'
+  paymentType?: PaymentType
   /** A guest's own order: whether they can still change it (the staff have not accepted it yet). */
   editable?: boolean
   /** When the order was last changed, if it was, and by whom: the customer (unset) or the staff. */

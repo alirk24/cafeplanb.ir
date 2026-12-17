@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePagedList } from '../usePaging'
 import { fetchMenu, fetchOrders, menuPhotoUrl, updateOrderNote, updateOrderPayment, updateOrderStatus } from '../api'
-import type { Order, OrderStatus } from '../types'
+import type { Order, OrderStatus, PaymentType } from '../types'
 import { formatDate, formatTime, STATUS_LABEL } from '../utils'
 import { useAdminAccess } from '../components/AdminAccess'
 import StaffOrderEditor from '../components/StaffOrderEditor'
@@ -9,8 +9,28 @@ import OrderFeedback, { Stars } from '../components/OrderFeedback'
 import CafeIcon from '../components/CafeIcon'
 import './CafePages.css'
 
-type Payment = NonNullable<Order['paymentType']>
-const payments: Record<Payment, string> = { pos: 'کارت‌خوان', cash: 'نقدی', card: 'کارت به کارت' }
+type PaymentFilter = PaymentType | 'unrecorded' | ''
+const payments: Record<PaymentType, string> = {
+  pos: 'کارت‌خوان',
+  cash: 'نقدی',
+  card: 'کارت به کارت',
+  unpaid: 'پرداخت‌نشده',
+}
+const paymentTypes = Object.keys(payments) as PaymentType[]
+
+function orderPayment(order: Order) {
+  const { paymentType } = order
+  return paymentType && paymentTypes.includes(paymentType) ? paymentType : 'unrecorded'
+}
+
+function PaymentTag({ order }: { order: Order }) {
+  const payment = orderPayment(order)
+  return (
+    <span className="payment-tag" data-payment={payment}>
+      {payment === 'unrecorded' ? 'ثبت‌نشده' : payments[payment]}
+    </span>
+  )
+}
 const statuses: OrderStatus[] = ['new', 'preparing', 'ready', 'done', 'cancelled']
 const filters = ['all', ...statuses] as const
 const nextStatus: Partial<Record<OrderStatus, { status: OrderStatus; label: string }>> = {
@@ -89,7 +109,12 @@ export default function OrdersPage() {
   const { can } = useAdminAccess()
   const editable = can('orders.edit')
   const [feedback, setFeedback] = useState(false)
-  const [day, setDay] = useState('today')
+  const [dateFilter, setDateFilter] = useState('today')
+  const [specificDate, setSpecificDate] = useState('')
+  const [paymentType, setPaymentType] = useState<PaymentFilter>('')
+  const day = dateFilter === 'specific'
+    ? specificDate || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' })
+    : dateFilter
   const [status, setStatus] = useState<OrderStatus | 'all'>('all')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -130,10 +155,10 @@ export default function OrdersPage() {
 
   const readOrders = useCallback(
     async (offset: number, count: number) => {
-      const result = await fetchOrders({ day, status, search }, { offset, count })
+      const result = await fetchOrders({ day, status, search, paymentType }, { offset, count })
       return { items: result.orders, hasMore: Boolean(result.hasMore), meta: result.counts }
     },
-    [day, status, search],
+    [day, status, search, paymentType],
   )
   const {
     items: orders,
@@ -206,7 +231,7 @@ export default function OrdersPage() {
   function details(o: Order) {
     const next = nextStatus[o.status]
     const cancelAllowed = !['ready', 'done'].includes(o.status) || can('orders.cancelReady')
-    const payment = o.paymentType || 'pos'
+    const payment = orderPayment(o)
     return (
       <>
         <div className="between detailHeader">
@@ -244,7 +269,7 @@ export default function OrdersPage() {
             <div className="formGroup">
               <div className="label">روش پرداخت</div>
               <div className="payment">
-                {(Object.keys(payments) as Payment[]).map((method) => (
+                {paymentTypes.map((method) => (
                   <button
                     key={method}
                     disabled={saving}
@@ -252,7 +277,7 @@ export default function OrdersPage() {
                     className={payment === method ? 'active' : ''}
                     onClick={() => save(o.id, () => updateOrderPayment(o.id, method), 'روش پرداخت ثبت شد')}
                   >
-                    <CafeIcon name={method} />
+                    <CafeIcon name={method === 'unpaid' ? 'receipt' : method} />
                     {payments[method]}
                   </button>
                 ))}
@@ -362,13 +387,47 @@ export default function OrdersPage() {
                       onChange={(event) => setQuery(event.target.value)}
                     />
                   </label>
-                  <select aria-label="روز سفارش" value={day} onChange={(event) => setDay(event.target.value)}>
-                    <option value="today">امروز</option>
-                    <option value="">همه روزها</option>
-                  </select>
                   <button className="circle" aria-label="تازه‌سازی" onClick={reload}>
                     <CafeIcon name="refresh" />
                   </button>
+                </div>
+                <div className="order-filter-fields">
+                  <div>
+                    <label htmlFor="orders-day">روز سفارش</label>
+                    <select id="orders-day" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}>
+                      <option value="today">امروز</option>
+                      <option value="yesterday">دیروز</option>
+                      <option value="last-7">۷ روز اخیر</option>
+                      <option value="last-30">۳۰ روز اخیر</option>
+                      <option value="">همه روزها</option>
+                      <option value="specific">تاریخ مشخص</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="orders-payment">روش پرداخت</label>
+                    <select
+                      id="orders-payment"
+                      value={paymentType}
+                      onChange={(event) => setPaymentType(event.target.value as PaymentFilter)}
+                    >
+                      <option value="">همه روش‌ها</option>
+                      {paymentTypes.map((method) => (
+                        <option key={method} value={method}>{payments[method]}</option>
+                      ))}
+                      <option value="unrecorded">ثبت‌نشده</option>
+                    </select>
+                  </div>
+                  {dateFilter === 'specific' && (
+                    <div>
+                      <label htmlFor="orders-date">تاریخ میلادی</label>
+                      <input
+                        id="orders-date"
+                        type="date"
+                        value={day}
+                        onChange={(event) => setSpecificDate(event.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
                 <nav className="filters" aria-label="وضعیت سفارش">
                   {filters.map((key) => (
@@ -412,8 +471,11 @@ export default function OrdersPage() {
                           {customer(o)}
                           <small>{formatTime(o.createdAt)}</small>
                         </span>
-                        {!day && <small>{formatDate(o.createdAt)}</small>}
                         <small>{o.items.map((item) => amount(item.qty) + ' ' + item.name).join('، ')}</small>
+                        <span className="order-meta">
+                          <PaymentTag order={o} />
+                          {day !== 'today' && <small>{formatDate(o.createdAt)}</small>}
+                        </span>
                       </span>
                       <Status order={o} />
                       <Price value={o.total} />
