@@ -1399,7 +1399,8 @@ export function updateGuestOrder(
   })
 }
 
-export function fetchMyOrders() {
+export function fetchMyOrders({ fresh = false } = {}) {
+  if (fresh) kept.delete('myOrders')
   return keep('myOrders', () =>
     request<{ orders: Order[] }>('/api/me/orders', {
       headers: userHeaders(),

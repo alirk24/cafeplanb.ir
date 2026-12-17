@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useFeatures } from '../useFeatures'
@@ -25,6 +25,9 @@ import {
 import CommunityAppBar from '../components/CommunityAppBar'
 import MessageMenu from '../components/MessageMenu'
 import OrderPrice from '../components/OrderPrice'
+import OrderRating from '../components/OrderRating'
+import OrderFeedbackPrompt from '../components/OrderFeedbackPrompt'
+import { useOrderRefresh } from '../useOrderRefresh'
 import InviteCard from '../components/InviteCard'
 import LevelCard from '../components/LevelCard'
 import MissionsTab from '../components/MissionsTab'
@@ -45,9 +48,6 @@ const PROFILE_TABS: [ProfileTab, string][] = [
   ['skills', 'مهارت‌ها'],
   ['favorites', 'علاقه‌مندی‌ها'],
 ]
-/** How long "saved" stays under an order after its rating is saved. */
-const REVIEW_SAVED_NOTE_MS = 2500
-
 /** An order rated above this many stars puts what was in it on the favourites tab. */
 const FAVORITE_ABOVE_STARS = 3
 const tabFrom = (key: string) => PROFILE_TABS.find(([k]) => k === key)?.[0]
@@ -121,16 +121,6 @@ export default function ProfilePage() {
     if (asked) setTab(asked)
   }, [hash])
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
-  const [reviewDrafts, setReviewDrafts] = useState<Record<string, { rating: number; review: string }>>({})
-  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null)
-  // The rated order whose rating and comment are open again for a change; a rated order otherwise shows them
-  // as saved, with no box.
-  const [editingReviewId, setEditingReviewId] = useState<string | null>(null)
-  // The order whose rating was just saved: "saved" shows under it for a moment, and nowhere else.
-  const [reviewSavedId, setReviewSavedId] = useState<string | null>(null)
-  const reviewSavedTimer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(reviewSavedTimer.current), [])
-
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editAnswers, setEditAnswers] = useState<Record<string, string>>({})
   const [adding, setAdding] = useState(false)
@@ -193,14 +183,6 @@ export default function ProfilePage() {
         setSkills(skillData.skills)
         setOrders(myOrders.orders)
         setUser(mine.user)
-        const drafts: Record<string, { rating: number; review: string }> = {}
-        for (const o of myOrders.orders) {
-          drafts[o.id] = {
-            rating: o.rating || 0,
-            review: o.review || '',
-          }
-        }
-        setReviewDrafts(drafts)
       })
       .catch((e) => {
         if (e instanceof ApiError && e.code === 'CLUB_REQUIRED') setClubGate(e.message)
@@ -209,30 +191,18 @@ export default function ProfilePage() {
       .finally(() => setLoading(false))
   }, [user?.id])
 
-  async function submitReview(orderId: string) {
-    const draft = reviewDrafts[orderId]
-    if (!draft || draft.rating < 1) {
-      setError('لطفاً امتیاز را انتخاب کن')
-      return
-    }
-    setReviewBusyId(orderId)
-    setError('')
-    try {
-      const res = await reviewMyOrder(orderId, {
-        rating: draft.rating,
-        review: draft.review,
-      })
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? res.order : o)))
-      // Saved: the box closes, the saved rating and comment are shown, and a short note under that order says so.
-      setEditingReviewId(null)
-      setReviewSavedId(orderId)
-      window.clearTimeout(reviewSavedTimer.current)
-      reviewSavedTimer.current = window.setTimeout(() => setReviewSavedId(null), REVIEW_SAVED_NOTE_MS)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'ثبت نظر ناموفق بود')
-    } finally {
-      setReviewBusyId(null)
-    }
+  const refreshOrders = useCallback(() => {
+    fetchMyOrders({ fresh: true })
+      .then(({ orders: refreshed }) => setOrders(refreshed))
+      .catch(() => undefined)
+  }, [])
+  const ordersActive = orders.some((order) => order.status !== 'done' && order.status !== 'cancelled')
+  useOrderRefresh(refreshOrders, ordersActive, Boolean(user && !loading && !clubGate && mode === 'view'))
+
+  async function rate(order: Order, payload: { rating: number; review: string }) {
+    const { order: saved } = await reviewMyOrder(order.id, payload)
+    setOrders((prev) => prev.map((o) => (o.id === order.id ? saved : o)))
+    return saved
   }
 
   useEffect(() => {
@@ -864,32 +834,31 @@ export default function ProfilePage() {
 
             {tab === 'orders' && (
               <section id="orders" className="profile-orders">
+                <OrderFeedbackPrompt orders={orders} send={rate} />
                 {orders.length === 0 ? (
                   <p className="empty">هنوز سفارشی با این اکانت ثبت نشده. از منو سفارش بده تا اینجا بیاید.</p>
                 ) : (
                   <div className="profile-order-list">
-                    {shownOrders.map((o) => {
-                      const draft = reviewDrafts[o.id] || { rating: o.rating || 0, review: o.review || '' }
-                      return (
-                        <article key={o.id} className="profile-order-card">
-                          <header>
-                            <div>
-                              <strong>
-                                {o.seat ? `صندلی ${o.seat}` : 'بدون صندلی'}
-                                {o.skillName ? ` · ${o.skillName}` : ''}
-                              </strong>
-                              <span>
-                                {formatDate(o.createdAt)} {formatTime(o.createdAt)}
-                              </span>
-                            </div>
-                            <span className={`badge ${o.status}`}>{STATUS_LABEL[o.status] || o.status}</span>
-                          </header>
-                          <ul>
-                            {o.items.map((it) => (
-                              <li key={it.id + it.name}>
-                                {it.name} × {it.qty}
-                              </li>
-                            ))}
+                    {shownOrders.map((o) => (
+                      <article key={o.id} className="profile-order-card">
+                        <header>
+                          <div>
+                            <strong>
+                              {o.seat ? `صندلی ${o.seat}` : 'بدون صندلی'}
+                              {o.skillName ? ` · ${o.skillName}` : ''}
+                            </strong>
+                            <span>
+                              {formatDate(o.createdAt)} {formatTime(o.createdAt)}
+                            </span>
+                          </div>
+                          <span className={`badge ${o.status}`}>{STATUS_LABEL[o.status] || o.status}</span>
+                        </header>
+                        <ul>
+                          {o.items.map((it) => (
+                            <li key={it.id + it.name}>
+                              {it.name} × {it.qty}
+                            </li>
+                          ))}
                           </ul>
                           <footer>
                             <span>جمع</span>
@@ -910,108 +879,11 @@ export default function ProfilePage() {
                             </button>
                           )}
 
-                          {o.status !== 'cancelled' && (
-                            <div className="profile-order-review">
-                              <p className="skill-label">امتیاز و نظر</p>
-                              {o.rating && editingReviewId !== o.id ? (
-                                // Already rated: the stars and the comment as they were saved, and a way to change them.
-                                <>
-                                  <div
-                                    className="profile-order-stars saved"
-                                    role="img"
-                                    aria-label={`${o.rating} ستاره`}
-                                  >
-                                    {[1, 2, 3, 4, 5].map((n) => (
-                                      <span
-                                        key={n}
-                                        className={`profile-star${(o.rating || 0) >= n ? ' on' : ''}`}
-                                        aria-hidden
-                                      >
-                                        ★
-                                      </span>
-                                    ))}
-                                  </div>
-                                  {o.review && <p className="profile-order-review-text">{o.review}</p>}
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    onClick={() => {
-                                      setReviewDrafts((prev) => ({
-                                        ...prev,
-                                        [o.id]: { rating: o.rating || 0, review: o.review || '' },
-                                      }))
-                                      setEditingReviewId(o.id)
-                                    }}
-                                  >
-                                    به‌روزرسانی نظر
-                                  </button>
-                                </>
-                              ) : (
-                                // Not rated yet, or being changed: the stars to pick and the comment box.
-                                <>
-                                  <div className="profile-order-stars" role="group" aria-label="امتیاز">
-                                    {[1, 2, 3, 4, 5].map((n) => (
-                                      <button
-                                        key={n}
-                                        type="button"
-                                        className={`profile-star${draft.rating >= n ? ' on' : ''}`}
-                                        aria-label={`${n} ستاره`}
-                                        onClick={() =>
-                                          setReviewDrafts((prev) => ({
-                                            ...prev,
-                                            [o.id]: { ...draft, rating: n },
-                                          }))
-                                        }
-                                      >
-                                        ★
-                                      </button>
-                                    ))}
-                                  </div>
-                                  <textarea
-                                    className="skill-input"
-                                    placeholder="نظرت درباره سفارش…"
-                                    value={draft.review}
-                                    maxLength={500}
-                                    rows={2}
-                                    onChange={(e) =>
-                                      setReviewDrafts((prev) => ({
-                                        ...prev,
-                                        [o.id]: { ...draft, review: e.target.value },
-                                      }))
-                                    }
-                                  />
-                                  <div className="profile-order-review-actions">
-                                    <button
-                                      type="button"
-                                      className="btn btn-navy btn-sm"
-                                      disabled={reviewBusyId === o.id || draft.rating < 1}
-                                      onClick={() => submitReview(o.id)}
-                                    >
-                                      {reviewBusyId === o.id ? '…' : o.rating ? 'ذخیره نظر' : 'ثبت نظر'}
-                                    </button>
-                                    {o.rating && (
-                                      <button
-                                        type="button"
-                                        className="btn btn-ghost btn-sm"
-                                        disabled={reviewBusyId === o.id}
-                                        onClick={() => setEditingReviewId(null)}
-                                      >
-                                        انصراف
-                                      </button>
-                                    )}
-                                  </div>
-                                </>
-                              )}
-                              {reviewSavedId === o.id && (
-                                <p className="profile-order-review-saved" role="status">
-                                  نظر ثبت شد
-                                </p>
-                              )}
-                            </div>
+                          {(o.status === 'done' || (Boolean(o.rating) && o.status !== 'cancelled')) && (
+                            <OrderRating order={o} send={(payload) => rate(o, payload)} />
                           )}
                         </article>
-                      )
-                    })}
+                    ))}
                     {moreOrders && <div ref={endOrders} className="list-end" aria-hidden />}
                   </div>
                 )}

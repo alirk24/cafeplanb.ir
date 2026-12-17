@@ -26,6 +26,8 @@ import clubLogo from '../components/planb-club.svg'
 import winterWindow from '../components/winter-window.svg'
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
+import OrderFeedbackPrompt from '../components/OrderFeedbackPrompt'
+import { useOrderRefresh } from '../useOrderRefresh'
 import { useSocialNotifications } from '../useSocialNotifications'
 import EnamadSeal from '../components/EnamadSeal'
 import OrderPrice from '../components/OrderPrice'
@@ -49,8 +51,6 @@ const MY_ORDER_STATUS: Record<string, string> = {
   done: 'تحویل شد',
   cancelled: 'لغو شد',
 }
-/** The customer's orders are re-read this often while one of them is still on its way. */
-const MY_ORDERS_POLL_MS = 8_000
 /** A member's history can be long; the cart shows the latest of it (all of it is on their profile). */
 const MY_ORDERS_SHOWN = 10
 
@@ -213,7 +213,7 @@ export default function MenuPage() {
   const loadMyOrders = useCallback(async () => {
     try {
       if (userId) {
-        setMyOrders((await fetchMyOrders()).orders.filter(notDeleted).slice(0, MY_ORDERS_SHOWN))
+        setMyOrders((await fetchMyOrders({ fresh: true })).orders.filter(notDeleted).slice(0, MY_ORDERS_SHOWN))
         setOrdersReadFor(userId)
         return
       }
@@ -242,16 +242,9 @@ export default function MenuPage() {
   useEffect(() => {
     loadMyOrders()
     window.addEventListener(ORDERS_CLAIMED_EVENT, loadMyOrders)
-    const timer = ordersActive
-      ? window.setInterval(() => {
-          if (document.visibilityState === 'visible') loadMyOrders()
-        }, MY_ORDERS_POLL_MS)
-      : undefined
-    return () => {
-      window.removeEventListener(ORDERS_CLAIMED_EVENT, loadMyOrders)
-      window.clearInterval(timer)
-    }
-  }, [loadMyOrders, ordersActive])
+    return () => window.removeEventListener(ORDERS_CLAIMED_EVENT, loadMyOrders)
+  }, [loadMyOrders])
+  useOrderRefresh(loadMyOrders, ordersActive)
 
   const barOpen = cartCount > 0 || myOrders.length > 0
   const editingOrder = myOrders.find((o) => o.id === editingId) || null
@@ -456,6 +449,10 @@ export default function MenuPage() {
     }
   }
 
+  const feedbackPrompt = ordersReadFor === (userId ?? null) && cart.length === 0 && !editingId && (
+    <OrderFeedbackPrompt orders={myOrders} send={rate} />
+  )
+
   return (
     <div className={`menu-page${barOpen ? ' cart-open' : ''}${kept ? ' from-kept' : ''}`}>
 
@@ -493,6 +490,7 @@ export default function MenuPage() {
             </div>
           </section>
           {error && !sheetOpen && <p className="error-text">{error}</p>}
+          {!sheetOpen && feedbackPrompt}
           <nav className="categories" aria-label="دسته‌بندی منو">
             {categories.map(c => (
               <button key={c} type="button" className={cat === c ? 'chip on' : 'chip'} aria-pressed={cat === c}
@@ -732,6 +730,7 @@ export default function MenuPage() {
               </>
             )}
 
+            {feedbackPrompt}
             {myOrders.length > 0 && (
               <section className="guest-orders" aria-label="سفارش‌های من">
                 <h2>سفارش‌های من</h2>

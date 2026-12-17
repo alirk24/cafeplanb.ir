@@ -96,6 +96,7 @@ export type Order = {
   rating?: number | null
   review?: string | null
   reviewedAt?: string | null
+  deliveredAt?: string
   createdAt: string
   updatedAt: string
 }

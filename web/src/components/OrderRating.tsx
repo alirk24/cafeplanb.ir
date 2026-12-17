@@ -34,7 +34,8 @@ export default function OrderRating({
           <span className="order-rate-thanks" role="status">
             ممنون از نظرت!
           </span>
-        ) : (
+        ) : null}
+        {order.status === 'done' && (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -47,6 +48,7 @@ export default function OrderRating({
             تغییر امتیاز
           </button>
         )}
+        {order.review && <p className="profile-order-review-text">{order.review}</p>}
       </div>
     )
   }
@@ -77,6 +79,7 @@ export default function OrderRating({
             className={`profile-star${rating >= n ? ' on' : ''}`}
             aria-label={`${n.toLocaleString('fa-IR')} ستاره`}
             aria-pressed={rating === n}
+            disabled={busy}
             onClick={() => setRating(n)}
           >
             ★
@@ -89,6 +92,7 @@ export default function OrderRating({
             value={review}
             onChange={(e) => setReview(e.target.value)}
             maxLength={500}
+            disabled={busy}
             rows={2}
             placeholder="اگر دوست داری، بنویس چطور بود (اختیاری)"
             aria-label="نظر درباره سفارش"
@@ -105,7 +109,7 @@ export default function OrderRating({
           </div>
         </>
       )}
-      {error && <p className="error-text">{error}</p>}
+      {error && <p className="error-text" role="alert">{error}</p>}
     </div>
   )
 }

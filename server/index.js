@@ -3223,13 +3223,11 @@ app.post('/api/me/orders/:id/review', requireUser, async (req, res) => {
   const owned =
     order.userId === myId || (order.profileId && myProfileIds.has(order.profileId))
   if (!owned) return res.status(403).json({ error: 'این سفارش مال تو نیست' })
-  if (order.status === 'cancelled') {
-    return res.status(400).json({ error: 'برای سفارش لغو‌شده نمی‌شود نظر داد' })
-  }
+  if (order.status !== 'done') return res.status(400).json({ error: 'بعد از تحویل سفارش می‌شود به آن امتیاز داد' })
   const failed = rateOrder(order, req.body)
   if (failed) return res.status(400).json({ error: failed })
   if (!(await stored(res, db))) return
-  res.json({ order })
+  res.json({ order: publicOrder(order) })
 })
 
 /**
@@ -3390,6 +3388,8 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   }
   order.status = status
   order.updatedAt = new Date().toISOString()
+  if (status === 'done' && previous !== 'done') order.deliveredAt = order.updatedAt
+  else if (status !== 'done') delete order.deliveredAt
   // Served: its ingredients leave the store; taken back out of "served": they return (inventory.js).
   followOrderStatus(db, order, previous)
   if (!(await stored(res, db))) return
