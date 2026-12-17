@@ -1,3 +1,12 @@
+import type { PaymentType } from './types'
+
+export const PAYMENT_LABEL: Record<PaymentType, string> = {
+  pos: 'کارت‌خوان',
+  cash: 'نقدی',
+  card: 'کارت به کارت',
+  unpaid: 'پرداخت‌نشده',
+}
+
 export function formatPrice(n: number) {
   return new Intl.NumberFormat('fa-IR').format(n) + ' تومان'
 }

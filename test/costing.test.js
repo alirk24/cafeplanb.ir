@@ -83,6 +83,7 @@ test('a served order keeps what its ingredients cost that day; taken back, it le
   assert.equal(orderCost(db, order), 56000, 'before it is served: its recipes at the costs of now')
   followOrderStatus(db, order, 'ready')
   assert.equal(order.cost, 56000)
+  assert.equal(order.costIncomplete, false)
   // Coffee gets dearer afterwards: the order served before keeps its cost.
   receiveStock(db, db.ingredients[1], 1000, { paid: 3_000_000 })
   assert.ok(db.ingredients[1].unitCost > 1000)
@@ -90,6 +91,7 @@ test('a served order keeps what its ingredients cost that day; taken back, it le
   order.status = 'cancelled'
   followOrderStatus(db, order, 'done')
   assert.equal(order.cost, undefined)
+  assert.equal(order.costIncomplete, undefined)
   assert.equal(db.ingredients[1].stock, 2000, 'and its ingredients are back')
 })
 
@@ -137,4 +139,43 @@ test("an ingredient's cost can be set and cleared by hand; a purchase is recorde
   assert.equal('unitCost' in ingredientInput({ name: 'شیر' }, { partial: true }).value, false)
   assert.equal(can({ role: 'accountant' }, 'expenses'), true)
   assert.equal(can({ role: 'barista' }, 'expenses'), false)
+})
+
+test('monthly details separate delivery and recorded payments without changing estimated profit', () => {
+  const db = store()
+  const now = new Date('2026-11-29T10:00:00Z')
+  const order = (id, fields) => ({ id, status: 'new', total: 100_000, createdAt: now.toISOString(), ...fields })
+  db.ingredients[1].unitCost = 1000
+  const served = order('served', { status: 'done', paymentType: 'cash', items: [{ id: 'iced', qty: 1 }] })
+  followOrderStatus(db, served, 'ready')
+  assert.equal(served.cost, 18_000)
+  assert.equal(served.costIncomplete, true, 'the ice had no price at delivery')
+  db.ingredients[2].unitCost = 25
+  db.orders = [
+    served,
+    order('open', { paymentType: 'unpaid', items: [{ id: 'water', qty: 1 }] }),
+    order('unknown', { status: 'done', cost: 28_000 }),
+    order('transfer', { status: 'done', paymentType: 'card', cost: 5000, costIncomplete: false }),
+    order('cancelled', { status: 'cancelled', paymentType: 'pos', total: 20_000 }),
+  ]
+  db.expenses = [
+    { amount: 50_000, createdAt: now.toISOString() },
+    { amount: 300_000, kind: 'stock', createdAt: now.toISOString() },
+  ]
+
+  const [month] = monthlyProfit(db, 1, now)
+  assert.equal(month.orders, 4)
+  assert.equal(month.sales, 400_000)
+  assert.equal(month.deliveredOrders, 3)
+  assert.equal(month.deliveredSales, 300_000)
+  assert.deepEqual(month.payments, {
+    pos: { orders: 0, total: 0 },
+    cash: { orders: 1, total: 100_000 },
+    card: { orders: 1, total: 100_000 },
+    unpaid: { orders: 1, total: 100_000 },
+    unrecorded: { orders: 1, total: 100_000 },
+  })
+  assert.deepEqual(month.costQuality, { estimated: 1, incomplete: 2, unverified: 1 })
+  assert.equal(month.cost, 51_000)
+  assert.equal(month.profit, 299_000)
 })

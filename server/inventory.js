@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { PAYMENT_TYPES, recordedPaymentType } from './orderViews.js'
 
 /**
  * The café's store (product owner, 2026-11-22): what is in stock, what each menu item is made of, and every change.
@@ -268,7 +269,9 @@ export function followOrderStatus(db, order, previousStatus) {
     }
     order.stockTaken = taken
     // What those ingredients cost today, kept with the order (the costs move with each purchase).
-    order.cost = costOf(db, taken).cost
+    const { cost, incomplete } = estimateOrderCost(db, order, need)
+    order.cost = cost
+    order.costIncomplete = incomplete
     return Object.keys(taken).length > 0
   }
   if (previousStatus === 'done' && order.status !== 'done' && order.stockTaken) {
@@ -278,6 +281,7 @@ export function followOrderStatus(db, order, previousStatus) {
     }
     delete order.stockTaken
     delete order.cost
+    delete order.costIncomplete
     return true
   }
   return false
@@ -381,9 +385,8 @@ export function costOf(db, amounts) {
   const missing = []
   for (const [ingredientId, amount] of Object.entries(amounts || {})) {
     const ingredient = (db.ingredients || []).find((i) => i.id === ingredientId)
-    if (!ingredient) continue
     if (hasCost(ingredient)) cost += ingredient.unitCost * amount
-    else missing.push(ingredient.name)
+    else missing.push(ingredient?.name || ingredientId)
   }
   return { cost: Math.round(cost), missing }
 }
@@ -404,10 +407,23 @@ export function itemProfits(db) {
   })
 }
 
+function estimateOrderCost(db, order, amounts) {
+  const { cost, missing } = costOf(db, amounts)
+  const items = order.items || []
+  const incomplete = missing.length > 0 || !items.length || items.some((line) => !recipeOf(db, line.id)?.lines.length)
+  return { cost, incomplete }
+}
+
+function orderCostDetails(db, order) {
+  if (Number.isFinite(order.cost)) {
+    return { cost: order.cost, estimated: false, incomplete: order.costIncomplete }
+  }
+  return { ...estimateOrderCost(db, order, order.stockTaken || orderNeeds(db, order)), estimated: true }
+}
+
 /** What an order's ingredients cost: what was kept when it was served, else its recipes at today's costs. */
 export function orderCost(db, order) {
-  if (typeof order.cost === 'number') return order.cost
-  return costOf(db, order.stockTaken || orderNeeds(db, order)).cost
+  return orderCostDetails(db, order).cost
 }
 
 const PERSIAN_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند']
@@ -438,6 +454,10 @@ export function monthlyProfit(db, count = 12, now = new Date()) {
       label: `${PERSIAN_MONTHS[at.month - 1]} ${(at.year % 100).toLocaleString('fa-IR', { minimumIntegerDigits: 2 })}`,
       orders: 0,
       sales: 0,
+      deliveredOrders: 0,
+      deliveredSales: 0,
+      payments: Object.fromEntries([...PAYMENT_TYPES, 'unrecorded'].map((type) => [type, { orders: 0, total: 0 }])),
+      costQuality: { estimated: 0, incomplete: 0, unverified: 0 },
       cost: 0,
       expenses: 0,
       purchases: 0,
@@ -449,9 +469,22 @@ export function monthlyProfit(db, count = 12, now = new Date()) {
   for (const order of db.orders || []) {
     const month = order.status === 'cancelled' ? null : byKey.get(monthKey(persianMonth(order.createdAt)))
     if (!month) continue
+    const total = order.total || 0
     month.orders += 1
-    month.sales += order.total || 0
-    month.cost += orderCost(db, order)
+    month.sales += total
+    if (order.status === 'done') {
+      month.deliveredOrders += 1
+      month.deliveredSales += total
+    }
+    const payment = month.payments[recordedPaymentType(order)]
+    payment.orders += 1
+    payment.total += total
+
+    const { cost, estimated, incomplete } = orderCostDetails(db, order)
+    month.cost += cost
+    if (estimated) month.costQuality.estimated += 1
+    if (incomplete === true) month.costQuality.incomplete += 1
+    if (incomplete === undefined) month.costQuality.unverified += 1
   }
   for (const expense of db.expenses || []) {
     const month = byKey.get(monthKey(persianMonth(expense.createdAt)))

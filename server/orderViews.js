@@ -14,6 +14,10 @@ export function publicOrder(order) {
 
 export const PAYMENT_TYPES = ['pos', 'cash', 'card', 'unpaid']
 
+export function recordedPaymentType(order) {
+  return PAYMENT_TYPES.includes(order.paymentType) ? order.paymentType : 'unrecorded'
+}
+
 const iranDateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran' })
 const recentDays = { today: 1, yesterday: 2, 'last-7': 7, 'last-30': 30 }
 
@@ -45,10 +49,8 @@ export function filterOrders(db, orders, { day, paymentType, search: query, stat
     orders = orders.filter((order) => iranDayKey(order.createdAt) === day)
   }
 
-  if (paymentType === 'unrecorded') {
-    orders = orders.filter((order) => !PAYMENT_TYPES.includes(order.paymentType))
-  } else if (PAYMENT_TYPES.includes(paymentType)) {
-    orders = orders.filter((order) => order.paymentType === paymentType)
+  if (paymentType === 'unrecorded' || PAYMENT_TYPES.includes(paymentType)) {
+    orders = orders.filter((order) => recordedPaymentType(order) === paymentType)
   }
 
   const search = typeof query === 'string' ? orderSearchText(query.trim()) : ''

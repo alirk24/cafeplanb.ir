@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePagedList } from '../usePaging'
 import { fetchMenu, fetchOrders, menuPhotoUrl, updateOrderNote, updateOrderPayment, updateOrderStatus } from '../api'
 import type { Order, OrderStatus, PaymentType } from '../types'
-import { formatDate, formatTime, STATUS_LABEL } from '../utils'
+import { formatDate, formatTime, PAYMENT_LABEL, STATUS_LABEL } from '../utils'
 import { useAdminAccess } from '../components/AdminAccess'
 import StaffOrderEditor from '../components/StaffOrderEditor'
 import OrderFeedback, { Stars } from '../components/OrderFeedback'
@@ -10,13 +10,7 @@ import CafeIcon from '../components/CafeIcon'
 import './CafePages.css'
 
 type PaymentFilter = PaymentType | 'unrecorded' | ''
-const payments: Record<PaymentType, string> = {
-  pos: 'کارت‌خوان',
-  cash: 'نقدی',
-  card: 'کارت به کارت',
-  unpaid: 'پرداخت‌نشده',
-}
-const paymentTypes = Object.keys(payments) as PaymentType[]
+const paymentTypes = Object.keys(PAYMENT_LABEL) as PaymentType[]
 
 function orderPayment(order: Order) {
   const { paymentType } = order
@@ -27,7 +21,7 @@ function PaymentTag({ order }: { order: Order }) {
   const payment = orderPayment(order)
   return (
     <span className="payment-tag" data-payment={payment}>
-      {payment === 'unrecorded' ? 'ثبت‌نشده' : payments[payment]}
+      {payment === 'unrecorded' ? 'ثبت‌نشده' : PAYMENT_LABEL[payment]}
     </span>
   )
 }
@@ -278,7 +272,7 @@ export default function OrdersPage() {
                     onClick={() => save(o.id, () => updateOrderPayment(o.id, method), 'روش پرداخت ثبت شد')}
                   >
                     <CafeIcon name={method === 'unpaid' ? 'receipt' : method} />
-                    {payments[method]}
+                    {PAYMENT_LABEL[method]}
                   </button>
                 ))}
               </div>
@@ -412,7 +406,7 @@ export default function OrdersPage() {
                     >
                       <option value="">همه روش‌ها</option>
                       {paymentTypes.map((method) => (
-                        <option key={method} value={method}>{payments[method]}</option>
+                        <option key={method} value={method}>{PAYMENT_LABEL[method]}</option>
                       ))}
                       <option value="unrecorded">ثبت‌نشده</option>
                     </select>

@@ -16,7 +16,7 @@ import {
 } from '../api'
 import { PRICED_PER, PRICED_UNIT, averageCost, formatUnitCost } from '../costs'
 import { latinInput } from '../latinKeys'
-import { formatDate, formatPrice, formatTime } from '../utils'
+import { formatDate, formatPrice, formatTime, PAYMENT_LABEL } from '../utils'
 import { formatAmount } from './AdminInventoryPage'
 
 /** A receipt's photo is made a JPEG no wider or taller than this before it is sent (a phone's photo is far bigger). */
@@ -35,12 +35,6 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('عکس آماده نشد'))), 'image/jpeg', PHOTO_QUALITY),
   )
-}
-
-/** The same calendar month as now (Iran's calendar). */
-const thisMonth = (iso: string) => {
-  const month = (d: Date) => d.toLocaleDateString('en-US-u-ca-persian', { year: 'numeric', month: 'numeric' })
-  return month(new Date(iso)) === month(new Date())
 }
 
 type Tab = 'expenses' | 'purchase' | 'items' | 'months'
@@ -90,17 +84,10 @@ export default function AdminExpensesPage() {
     if (!file && fileRef.current) fileRef.current.value = ''
   }
 
-  const totals = useMemo(() => {
-    const list = expenses ?? []
-    return {
-      all: list.reduce((sum, e) => sum + e.amount, 0),
-      month: list.filter((e) => thisMonth(e.createdAt)).reduce((sum, e) => sum + e.amount, 0),
-    }
-  }, [expenses])
-
+  const allExpenses = useMemo(() => (expenses ?? []).reduce((sum, e) => sum + e.amount, 0), [expenses])
   const amountValue = Number(amount.replace(/[^0-9]/g, ''))
-  // The newest month is this one.
-  const thisMonthProfit = profit ? (profit.months.at(-1)?.profit ?? 0) : null
+  const currentMonth = profit?.months.at(-1)
+  const thisMonthProfit = currentMonth?.profit ?? null
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -163,11 +150,11 @@ export default function AdminExpensesPage() {
     <div className="campaigns-page expenses-page">
       <div className="inventory-summary expenses-summary">
         <div>
-          <strong>{formatPrice(totals.month)}</strong>
+          <strong>{currentMonth ? formatPrice(currentMonth.expenses + currentMonth.purchases) : '…'}</strong>
           <span>هزینه‌های این ماه</span>
         </div>
         <div>
-          <strong>{formatPrice(totals.all)}</strong>
+          <strong>{formatPrice(allExpenses)}</strong>
           <span>جمع همهٔ هزینه‌ها</span>
         </div>
         <div>
@@ -176,7 +163,7 @@ export default function AdminExpensesPage() {
         </div>
         <div className={thisMonthProfit !== null && thisMonthProfit < 0 ? 'warn' : ''}>
           <strong>{thisMonthProfit === null ? '…' : <Money value={thisMonthProfit} />}</strong>
-          <span>سود این ماه</span>
+          <span>سود برآوردی این ماه</span>
         </div>
       </div>
 
@@ -527,6 +514,75 @@ function ItemsTab({ items }: { items: ItemProfit[] }) {
 
 // —— سود ماهانه ——
 
+const MONTH_PAYMENT_LABEL = { ...PAYMENT_LABEL, unrecorded: 'ثبت‌نشده' }
+const faCount = (n: number) => n.toLocaleString('fa-IR')
+
+function MonthlyBreakdown({ month, months, onSelect }: {
+  month: ProfitMonth
+  months: ProfitMonth[]
+  onSelect: (key: string) => void
+}) {
+  const { estimated, incomplete, unverified } = month.costQuality
+  const methods = Object.keys(MONTH_PAYMENT_LABEL) as (keyof typeof MONTH_PAYMENT_LABEL)[]
+  return (
+    <section className="chart-block profit-breakdown" aria-labelledby="profit-breakdown-title">
+      <div className="profit-breakdown-header">
+        <h3 id="profit-breakdown-title">جزئیات ماه</h3>
+        <label>
+          <span>ماه گزارش</span>
+          <select value={month.key} onChange={(event) => onSelect(event.target.value)}>
+            {[...months].reverse().map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="inventory-summary profit-breakdown-orders">
+        <div>
+          <strong><Money value={month.sales} /></strong>
+          <span>جمع سفارش‌ها · {faCount(month.orders)}</span>
+        </div>
+        <div>
+          <strong><Money value={month.deliveredSales} /></strong>
+          <span>تحویل‌شده · {faCount(month.deliveredOrders)}</span>
+        </div>
+        <div>
+          <strong><Money value={month.sales - month.deliveredSales} /></strong>
+          <span>باز · {faCount(month.orders - month.deliveredOrders)}</span>
+        </div>
+      </div>
+      <h4>روش پرداخت ثبت‌شده</h4>
+      <div className="profit-table-wrap">
+        <table className="profit-table" aria-label="مبالغ سفارش‌ها به تفکیک روش پرداخت">
+          <thead>
+            <tr><th scope="col">روش پرداخت</th><th scope="col">تعداد سفارش</th><th scope="col">مبلغ (تومان)</th></tr>
+          </thead>
+          <tbody>
+            {methods.map((method) => (
+              <tr key={method}>
+                <th scope="row">{MONTH_PAYMENT_LABEL[method]}</th>
+                <td>{faCount(month.payments[method].orders)}</td>
+                <td>{faCount(month.payments[method].total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="inventory-meta profit-explain">
+        مبالغ بر اساس تاریخ ثبت سفارش و روش پرداخت فعلی‌اند. در نسخه‌های قبلی، کارت‌خوان روش پیش‌فرض بود؛ برای تأیید دریافت وجه، رسید را بررسی کنید.
+      </p>
+      {(estimated > 0 || incomplete > 0 || unverified > 0) && (
+        <div className="profit-cost-quality">
+          <strong>وضعیت هزینهٔ مواد اولیه</strong>
+          <ul>
+            {estimated > 0 && <li>{faCount(estimated)} سفارش با قیمت فعلی مواد برآورد شده است.</li>}
+            {incomplete > 0 && <li>{faCount(incomplete)} سفارش دستور تهیه یا قیمت کامل ندارد. سود این ماه ممکن است بیشتر از مقدار واقعی باشد.</li>}
+            {unverified > 0 && <li>کامل بودن هزینهٔ ذخیره‌شده برای {faCount(unverified)} سفارش قدیمی مشخص نیست.</li>}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
 const PROFIT_COLOUR = '#15803d'
 const LOSS_COLOUR = '#d64545'
 /** Money on the chart's axis: millions of toman, or thousands while the figures are small. */
@@ -538,12 +594,15 @@ const axisMoney = (value: number, inMillions: boolean) => (value / (inMillions ?
  * and what is left; what was paid for ingredients that month beside them.
  */
 function MonthsTab({ months }: { months: ProfitMonth[] }) {
+  const [selectedMonth, selectMonth] = useState('')
+  const month = months.find((m) => m.key === selectedMonth) ?? months.at(-1)
   const inMillions = months.some((m) => Math.abs(m.profit) >= 10_000_000)
   const active = months.filter((m) => m.orders || m.expenses || m.purchases)
   return (
     <>
+      {month && <MonthlyBreakdown month={month} months={months} onSelect={selectMonth} />}
       <div className="chart-block">
-        <h3>سود ماهانه ({inMillions ? 'میلیون' : 'هزار'} تومان)</h3>
+        <h3>سود برآوردی ماهانه ({inMillions ? 'میلیون' : 'هزار'} تومان)</h3>
         <div style={{ width: '100%', height: 280 }} dir="ltr">
           <ResponsiveContainer>
             <BarChart data={months} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
@@ -579,7 +638,7 @@ function MonthsTab({ months }: { months: ProfitMonth[] }) {
         </div>
       </div>
       <p className="inventory-meta profit-explain">
-        سود هر ماه = فروش (سفارش‌های لغونشده) − هزینهٔ مواد اولیهٔ همان فروش − هزینه‌های دیگر. خرید مواد اولیه دوباره کم نمی‌شود، چون هزینه‌اش وقتی
+        سود برآوردی هر ماه = مبلغ سفارش‌های لغونشده بر اساس ماه ثبت سفارش − هزینهٔ مواد اولیهٔ همان فروش − هزینه‌های دیگر. خرید مواد اولیه دوباره کم نمی‌شود، چون هزینه‌اش وقتی
         حساب می‌شود که فروخته شود. حقوق پرسنل فقط اگر به‌عنوان هزینه ثبت شده باشد حساب می‌شود.
       </p>
       {active.length === 0 ? (

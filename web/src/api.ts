@@ -267,7 +267,11 @@ export type ProfitMonth = {
   label: string
   orders: number
   sales: number
-  /** What the ingredients of what was sold cost. */
+  deliveredOrders: number
+  deliveredSales: number
+  payments: Record<PaymentType | 'unrecorded', { orders: number; total: number }>
+  costQuality: { estimated: number; incomplete: number; unverified: number }
+  /** Known ingredient costs for the included orders. */
   cost: number
   /** The expenses other than buying ingredients. */
   expenses: number

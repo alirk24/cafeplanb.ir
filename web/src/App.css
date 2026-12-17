@@ -11084,6 +11084,82 @@ select:focus-visible {
   color: var(--danger);
 }
 
+.expenses-page .admin-menu-cats {
+  margin-block: 0;
+}
+
+@media (max-width: 600px) {
+  .expenses-page .admin-menu-cats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .expenses-page .admin-menu-cats .cat-btn {
+    margin-inline: 0;
+    padding-inline: 0.4rem;
+  }
+}
+
+.profit-breakdown {
+  margin-block: 0 1rem;
+}
+
+.profit-breakdown-header h3 {
+  margin: 0;
+}
+
+.profit-breakdown-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.profit-breakdown-header label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.profit-breakdown-header select {
+  padding: 0.55rem 0.8rem;
+  border: 1px solid rgba(var(--ink-rgb), 0.2);
+  border-radius: 0.75rem;
+  background: var(--paper);
+  color: var(--navy);
+  font: inherit;
+}
+
+.profit-breakdown-orders {
+  margin-top: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.profit-breakdown h4 {
+  margin: 0.8rem 0 0.4rem;
+}
+
+.profit-breakdown .profit-table {
+  min-width: 0;
+}
+
+.profit-cost-quality {
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(232, 90, 42, 0.45);
+  border-radius: 0.75rem;
+  background: rgba(232, 90, 42, 0.07);
+  font-size: 0.9rem;
+  line-height: 1.75;
+}
+
+.profit-cost-quality ul {
+  margin: 0.2rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+
 .profit-table-wrap {
   overflow-x: auto;
   border-radius: 16px;
