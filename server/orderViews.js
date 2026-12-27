@@ -7,8 +7,10 @@ export function staffOrder(order) {
 
 /** Keep internal staff notes out of member and guest order history. */
 export function publicOrder(order) {
-  const { adminNote, ...rest } = staffOrder(order)
+  const { adminNote, tickets, departmentNotes, ...rest } = staffOrder(order)
   void adminNote
+  void tickets
+  void departmentNotes
   return rest
 }
 

@@ -175,13 +175,13 @@ function broadcast(event) {
   }
 }
 
-/** Sends `event` to every signed-in staff member allowed by `permission` (null: all of them). */
+/** Sends each signed-in staff member the event allowed by their role. */
 export function notifyStaff(event, permission = null) {
-  const frame = JSON.stringify(event)
   for (const sockets of staffSockets.values()) {
     for (const socket of sockets) {
       if (permission && !staffCan(socket.staff, permission)) continue
-      if (socket.readyState === socket.OPEN) socket.send(frame)
+      const visible = typeof event === 'function' ? event(socket.staff) : event
+      if (visible && socket.readyState === socket.OPEN) socket.send(JSON.stringify(visible))
     }
   }
 }

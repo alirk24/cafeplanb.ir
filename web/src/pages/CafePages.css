@@ -1261,3 +1261,14 @@ body:has(dialog.detail[open]) {
     border-color: #9cb3e2;
   }
 }
+.admin-department {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 0 1rem;
+}
+
+.admin-department select {
+  width: auto;
+}

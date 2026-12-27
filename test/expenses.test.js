@@ -6,8 +6,8 @@ import { ROLES, can } from '../server/staff.js'
 import { namedIds } from '../server/media.js'
 import { MAX_PER_ITEM } from '../server/inventory.js'
 
-test('expenses: the owner, the café manager and the accountant record them; nobody else', () => {
-  assert.deepEqual(Object.keys(ROLES).filter((role) => can({ role }, 'expenses')), ['owner', 'manager', 'accountant'])
+test('expenses: the owner, managers and accountant can record them', () => {
+  assert.deepEqual(Object.keys(ROLES).filter((role) => can({ role }, 'expenses')), ['owner', 'manager', 'food_manager', 'accountant'])
 })
 
 test('expenses: a receipt photo counts as in use, so the media sweep keeps it', () => {

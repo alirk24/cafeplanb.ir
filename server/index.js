@@ -6,6 +6,7 @@ import net from 'net'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { closeDb, flushDb, initDb, loadDb, saveDb } from './db.js'
+import { combinedStatus, departmentOf, departmentOrder, departmentOrders, inDepartment, orderDepartments, staffDepartment } from './departments.js'
 import {
   attachRealtime,
   disconnectUser,
@@ -1024,16 +1025,19 @@ app.get('/api/health', (_req, res) =>
 
 // The menu, with how many of each item can still be ordered (`left`, null when the item takes nothing from the
 // store; capped at the per-order limit, so the store's real counts stay with the staff).
-app.get('/api/menu', (_req, res) => {
+function serveMenu(req, res) {
   const db = loadDb()
   const left = menuAvailability(db)
-  const menu = db.menu.map((m) => ({
+  const menu = db.menu.filter((item) => inDepartment(item, req.department)).map((m) => ({
     ...m,
     photo: menuPhotoId(m),
     left: left[m.id] === null || left[m.id] === undefined ? null : Math.min(MAX_PER_ITEM, left[m.id]),
   }))
   res.json({ menu, seatCount: db.seatCount, maxPerItem: MAX_PER_ITEM })
-})
+}
+
+app.get('/api/menu', serveMenu)
+app.get('/api/admin/menu', requireAdmin, serveMenu)
 
 // A menu item's photo, for anyone (the menu is public). The address is the photo's own random id, which changes
 // with every new photo, so it can be kept for good.
@@ -2691,8 +2695,13 @@ function applyMenuOrder(db) {
 
 /** Each category's items together, the categories in the order they first appear. */
 function groupMenu(db) {
-  const categories = [...new Set(db.menu.map((m) => m.category))]
-  db.menu = categories.flatMap((c) => db.menu.filter((m) => m.category === c))
+  const groups = new Map()
+  for (const item of db.menu) {
+    const key = `${departmentOf(item)}:${item.category}`
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  }
+  db.menu = [...groups.values()].flat()
 }
 
 /** After any change to the menu: grouped again, and its order kept for the next start. */
@@ -2710,7 +2719,7 @@ app.post('/api/admin/menu', requireAdmin, async (req, res) => {
   const db = loadDb()
   const input = readMenuItemInput(req.body)
   if (input.error) return res.status(400).json({ error: input.error })
-  const item = { id: nextMenuItemId(db.menu), ...input.fields }
+  const item = { id: nextMenuItemId(db.menu), ...input.fields, department: req.department ?? 'bar' }
   // At the end of its category (or as a new category at the end of the menu).
   db.menu.push(item)
   rememberMenuOrder(db)
@@ -2720,7 +2729,7 @@ app.post('/api/admin/menu', requireAdmin, async (req, res) => {
 
 app.patch('/api/admin/menu/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const item = db.menu.find((m) => m.id === req.params.id)
+  const item = db.menu.find((m) => m.id === req.params.id && inDepartment(m, req.department))
   if (!item) return res.status(404).json({ error: 'آیتم پیدا نشد' })
   const input = readMenuItemInput(req.body)
   if (input.error) return res.status(400).json({ error: input.error })
@@ -2739,7 +2748,7 @@ app.put(
   express.raw({ type: () => true, limit: MENU_PHOTO_MAX_BYTES }),
   async (req, res) => {
     const db = loadDb()
-    const item = db.menu.find((m) => m.id === req.params.id)
+    const item = db.menu.find((m) => m.id === req.params.id && inDepartment(m, req.department))
     if (!item) return res.status(404).json({ error: 'آیتم پیدا نشد' })
     const body = Buffer.isBuffer(req.body) ? req.body : null
     const mime = sniffMedia(body)
@@ -2762,7 +2771,7 @@ app.put(
 // Removing a menu item's photo: the menu shows the item without one.
 app.delete('/api/admin/menu/:id/photo', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const item = db.menu.find((m) => m.id === req.params.id)
+  const item = db.menu.find((m) => m.id === req.params.id && inDepartment(m, req.department))
   if (!item) return res.status(404).json({ error: 'آیتم پیدا نشد' })
   const previous = item.photo?.id
   delete item.photo
@@ -2775,9 +2784,10 @@ app.delete('/api/admin/menu/:id/photo', requireAdmin, async (req, res) => {
 // leaves it out when ordered. The last item cannot go: an empty menu is refilled with the default one.
 app.delete('/api/admin/menu/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  if (!db.menu.some((m) => m.id === req.params.id)) return res.status(404).json({ error: 'آیتم پیدا نشد' })
+  const item = db.menu.find((m) => m.id === req.params.id && inDepartment(m, req.department))
+  if (!item) return res.status(404).json({ error: 'آیتم پیدا نشد' })
   if (db.menu.length === 1) return res.status(400).json({ error: 'منو نمی‌تواند خالی بماند؛ اول آیتم دیگری اضافه کنید' })
-  const photo = db.menu.find((m) => m.id === req.params.id)?.photo?.id
+  const photo = item.photo?.id
   db.menu = db.menu.filter((m) => m.id !== req.params.id)
   // Its recipe goes with it; the store's ingredients stay.
   db.recipes = (db.recipes || []).filter((r) => r.id !== req.params.id)
@@ -2792,14 +2802,15 @@ app.delete('/api/admin/menu/:id', requireAdmin, async (req, res) => {
 app.put('/api/admin/menu/order', requireAdmin, async (req, res) => {
   const db = loadDb()
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : []
-  const byId = new Map(db.menu.map((m) => [m.id, m]))
-  if (ids.length !== db.menu.length || new Set(ids).size !== ids.length || !ids.every((id) => byId.has(id))) {
+  const byId = new Map(db.menu.filter((item) => inDepartment(item, req.department)).map((m) => [m.id, m]))
+  if (ids.length !== byId.size || new Set(ids).size !== ids.length || !ids.every((id) => byId.has(id))) {
     return res.status(409).json({ error: 'منو در این فاصله تغییر کرده؛ صفحه را دوباره باز کنید' })
   }
-  db.menu = ids.map((id) => byId.get(id))
+  let position = 0
+  db.menu = db.menu.map((item) => byId.has(item.id) ? byId.get(ids[position++]) : item)
   rememberMenuOrder(db)
   if (!(await stored(res, db))) return
-  res.json({ menu: db.menu.map((m) => ({ ...m, photo: menuPhotoId(m) })) })
+  res.json({ menu: db.menu.filter((item) => inDepartment(item, req.department)).map((m) => ({ ...m, photo: menuPhotoId(m) })) })
 })
 
 // —— Email texts, edited by the staff ——
@@ -2910,7 +2921,7 @@ function orderLines(db, items) {
     if (qty > MAX_PER_ITEM) {
       return { error: `از «${product.name}» حداکثر ${MAX_PER_ITEM.toLocaleString('fa-IR')} عدد در هر سفارش` }
     }
-    lines.push({ id, name: product.name, price: product.price, qty, lineTotal: product.price * qty })
+    lines.push({ id, name: product.name, price: product.price, qty, lineTotal: product.price * qty, department: departmentOf(product) })
     subtotal += product.price * qty
   }
   if (lines.length === 0) return { error: 'آیتم معتبری انتخاب نشده' }
@@ -3032,22 +3043,29 @@ app.post('/api/orders', async (req, res) => {
   db.orders.unshift(order)
   if (!(await stored(res, db))) return
   // The staff's panel hears and sees a new online order at once (order alerts in the admin panel).
-  notifyStaff(
-    {
+  announceNewOrder(db, order)
+  console.log('[ORDER-ALERT] new order', order.id, 'seat', order.seat, 'total', order.total, 'customer', customerNameOf(db, order))
+  res.status(201).json({ order: publicOrder(order), guestToken: order.guestToken || null })
+})
+
+function announceNewOrder(db, order, submittedBy) {
+  notifyStaff((staff) => {
+    if (staff.id === submittedBy) return null
+    const ticket = departmentOrder(order, staffDepartment(staff))
+    if (!ticket) return null
+    return {
       type: 'order-new',
       order: {
         id: order.id,
         seat: order.seat,
-        total: order.total,
+        total: ticket.total,
+        departments: orderDepartments(ticket),
         customerName: customerNameOf(db, order),
         createdAt: order.createdAt,
       },
-    },
-    'orders.view',
-  )
-  console.log('[ORDER-ALERT] new order', order.id, 'seat', order.seat, 'total', order.total, 'customer', customerNameOf(db, order))
-  res.status(201).json({ order: publicOrder(order), guestToken: order.guestToken || null })
-})
+    }
+  }, 'orders.view')
+}
 
 // The orders a guest's device placed, newest first: it sends the secrets it was given, and gets those orders
 // with their current status. `editable` is true until the staff accept the order.
@@ -3262,7 +3280,7 @@ app.post('/api/guest/orders/:id/review', async (req, res) => {
 
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
   const db = loadDb()
-  const { orders: matches, counts } = filterOrders(db, db.orders, req.query)
+  const { orders: matches, counts } = filterOrders(db, departmentOrders(db.orders, req.department), req.query)
   const page = requestedPage(req, matches)
   res.json({
     counts,
@@ -3285,6 +3303,9 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
   }
   const picked = orderLines(db, body.items)
   if (picked.error) return res.status(400).json({ error: picked.error })
+  if (picked.lines.some((item) => !inDepartment(item, req.department))) {
+    return res.status(403).json({ error: 'آیتم متعلق به بخش دیگری است' })
+  }
   let discount = null
   if (body.discount !== undefined && body.discount !== null) {
     const checked = staffDiscountInput(body.discount)
@@ -3316,6 +3337,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
   if (short) return res.status(409).json({ error: short, code: 'OUT_OF_STOCK' })
   db.orders.unshift(order)
   if (!(await stored(res, db))) return
+  announceNewOrder(db, order, req.staff.id)
   res.status(201).json({ order: staffOrder(order) })
 })
 
@@ -3337,7 +3359,7 @@ function customerNameOf(db, o) {
 // 'comment' (those with a comment), or a number of stars.
 app.get('/api/admin/feedback', requireAdmin, (req, res) => {
   const db = loadDb()
-  const rated = (db.orders || [])
+  const rated = departmentOrders(db.orders || [], req.department)
     .filter((o) => Number.isInteger(o.rating) && o.rating >= 1 && o.rating <= 5)
     .sort((a, b) => String(b.reviewedAt || b.updatedAt).localeCompare(String(a.reviewedAt || a.updatedAt)))
   const byStars = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
@@ -3371,10 +3393,37 @@ app.get('/api/admin/feedback', requireAdmin, (req, res) => {
   })
 })
 
+function staffOrderFor(order, department) {
+  const view = departmentOrder(order, department)
+  return view && staffOrder(view)
+}
+
+function updateTicketStatus(db, order, departments, selected, status) {
+  const tickets = {}
+  for (const department of departments) {
+    const ticket = departmentOrder(order, department)
+    const previous = ticket.status
+    if (!selected || selected === department) ticket.status = status
+    followOrderStatus(db, ticket, previous)
+    const { status: ticketStatus, stockTaken, cost, costIncomplete } = ticket
+    tickets[department] = { status: ticketStatus, stockTaken, cost, costIncomplete }
+  }
+  order.tickets = tickets
+  order.status = combinedStatus(Object.values(tickets))
+  if (order.status === 'done') {
+    order.cost = Object.values(tickets).reduce((total, ticket) => total + ticket.cost, 0)
+    order.costIncomplete = Object.values(tickets).some((ticket) => ticket.costIncomplete)
+  } else {
+    delete order.cost
+    delete order.costIncomplete
+  }
+}
+
 app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  if (!order) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+  const current = order && departmentOrder(order, req.department)
+  if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { status } = req.body || {}
   const allowed = ['new', 'preparing', 'ready', 'done', 'cancelled']
@@ -3383,38 +3432,49 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   }
 
   const previous = order.status
-  if (status === 'cancelled' && (previous === 'ready' || previous === 'done') && !can(req.staff, 'orders.cancelReady')) {
+  const departments = orderDepartments(order)
+  const mixed = departments.length > 1
+  if (current.splitTicket && (status === 'cancelled' || previous === 'cancelled')) {
+    return res.status(409).json({ error: 'لغو یا بازگردانی سفارش مشترک از نمای همه بخش‌ها انجام می‌شود' })
+  }
+  const hasReadyTicket = departments.some((department) => ['ready', 'done'].includes(departmentOrder(order, department).status))
+  if (status === 'cancelled' && (previous === 'ready' || previous === 'done' || hasReadyTicket) && !can(req.staff, 'orders.cancelReady')) {
     return res.status(403).json({ error: 'لغو سفارش آماده یا تحویل‌شده با مدیر است', code: 'ADMIN_FORBIDDEN' })
   }
-  order.status = status
+  if (mixed) updateTicketStatus(db, order, departments, req.department, status)
+  else {
+    order.status = status
+    followOrderStatus(db, order, previous)
+  }
   order.updatedAt = new Date().toISOString()
-  if (status === 'done' && previous !== 'done') order.deliveredAt = order.updatedAt
-  else if (status !== 'done') delete order.deliveredAt
-  // Served: its ingredients leave the store; taken back out of "served": they return (inventory.js).
-  followOrderStatus(db, order, previous)
+  if (order.status === 'done' && previous !== 'done') order.deliveredAt = order.updatedAt
+  else if (order.status !== 'done') delete order.deliveredAt
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrder(order) })
+  res.json({ order: staffOrderFor(order, req.department) })
 })
 
 /** The staff add or change their own note on an order, separate from the customer's note. */
 app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  if (!order) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+  const current = order && departmentOrder(order, req.department)
+  if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { note } = req.body || {}
-  order.adminNote = typeof note === 'string' ? note.slice(0, 500) : ''
+  const text = typeof note === 'string' ? note.slice(0, 500) : ''
+  if (current.splitTicket) order.departmentNotes = { ...order.departmentNotes, [req.department]: text }
+  else order.adminNote = text
   order.editedAt = new Date().toISOString()
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrder(order) })
+  res.json({ order: staffOrderFor(order, req.department) })
 })
 
 /** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
 app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  if (!order) return res.status(404).json({ error: '????? ???? ???' })
+  if (!order || !departmentOrder(order, req.department)) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { paymentType } = req.body || {}
   if (!PAYMENT_TYPES.includes(paymentType)) {
@@ -3424,7 +3484,7 @@ app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   if (order.paymentTypeDefaulted) order.paymentTypeDefaulted = false
   order.updatedAt = new Date().toISOString()
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrder(order) })
+  res.json({ order: staffOrderFor(order, req.department) })
 })
 
 /** The states in which the staff may still change an order's items and discount (product owner, 2026-11-24). */
@@ -3437,13 +3497,20 @@ const STAFF_EDITABLE = ['new', 'preparing']
 app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  if (!order) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+  const current = order && departmentOrder(order, req.department)
+  if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+  if (current.splitTicket || (orderDepartments(order).length > 1 && order.status !== 'new')) {
+    return res.status(409).json({ error: 'ویرایش سفارش مشترک فقط پیش از شروع آماده‌سازی از نمای همه بخش‌ها انجام می‌شود' })
+  }
   if (!STAFF_EDITABLE.includes(order.status)) {
     return res.status(409).json({ error: 'فقط سفارش جدید یا در حال آماده‌سازی را می‌شود ویرایش کرد' })
   }
   const body = req.body || {}
   const picked = orderLines(db, body.items)
   if (picked.error) return res.status(400).json({ error: picked.error })
+  if (picked.lines.some((item) => !inDepartment(item, req.department))) {
+    return res.status(403).json({ error: 'آیتم متعلق به بخش دیگری است' })
+  }
   const short = stockProblem(db, picked.lines, order.id)
   if (short) return res.status(409).json({ error: short, code: 'OUT_OF_STOCK' })
 
@@ -3455,6 +3522,7 @@ app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   }
 
   order.items = picked.lines
+  delete order.tickets
   if (typeof body.note === 'string') order.note = body.note.slice(0, 200)
   if (body.discount !== undefined) {
     // A new discount, or none: either way a campaign code no longer prices this order.
@@ -3466,7 +3534,7 @@ app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   order.editedAt = order.updatedAt
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrder(order) })
+  res.json({ order: staffOrderFor(order, req.department) })
 })
 
 // ---------- The store (انبار): ingredients, recipes, stock moves ----------
@@ -3480,29 +3548,33 @@ function paidInput(raw) {
 }
 
 /** The whole store for the panel: ingredients, each menu item's recipe and servings left, recent moves. */
-function inventoryView(db) {
+function inventoryView(db, department) {
   const held = reservedStock(db)
   const available = availableStock(db)
-  const ingredients = (db.ingredients || []).map((i) => ({ ...i, low: i.stock <= i.lowAt, reserved: held[i.id] || 0 }))
-  const items = (db.menu || []).map((m) => ({
+  const ingredients = (db.ingredients || []).filter((item) => inDepartment(item, department))
+    .map((i) => ({ ...i, low: i.stock <= i.lowAt, reserved: held[i.id] || 0 }))
+  const items = (db.menu || []).filter((item) => inDepartment(item, department)).map((m) => ({
     id: m.id,
     name: m.name,
     category: m.category,
+    department: departmentOf(m),
     lines: recipeOf(db, m.id)?.lines || [],
     servings: servingsLeft(db, m.id, available),
   }))
-  return { units: UNITS, ingredients, items, moves: (db.stockMoves || []).slice(0, 150), maxPerItem: MAX_PER_ITEM }
+  const moves = (db.stockMoves || []).filter((move) => inDepartment(move, department)).slice(0, 150)
+  return { units: UNITS, ingredients, items, moves, maxPerItem: MAX_PER_ITEM }
 }
 
 app.get('/api/admin/inventory', requireAdmin, (req, res) => {
-  res.json(inventoryView(loadDb()))
+  res.json(inventoryView(loadDb(), req.department))
 })
 
 app.post('/api/admin/inventory/ingredients', requireAdmin, async (req, res) => {
   const db = loadDb()
   const input = ingredientInput(req.body)
   if (input.error) return res.status(400).json({ error: input.error })
-  if ((db.ingredients || []).some((i) => i.name === input.value.name)) {
+  const department = req.department ?? 'bar'
+  if ((db.ingredients || []).some((i) => i.name === input.value.name && inDepartment(i, department))) {
     return res.status(400).json({ error: 'ماده‌ای با این نام هست' })
   }
   const stock = Number(req.body?.stock ?? 0)
@@ -3511,29 +3583,29 @@ app.post('/api/admin/inventory/ingredients', requireAdmin, async (req, res) => {
   if (paid.error) return res.status(400).json({ error: paid.error })
   if (paid.value && !(stock > 0)) return res.status(400).json({ error: 'برای ثبت مبلغ خرید، موجودی را هم بنویسید' })
   const now = new Date().toISOString()
-  const ingredient = { id: `ing-${randomUUID().slice(0, 8)}`, ...input.value, stock: 0, createdAt: now, updatedAt: now }
+  const ingredient = { id: `ing-${randomUUID().slice(0, 8)}`, ...input.value, department, stock: 0, createdAt: now, updatedAt: now }
   db.ingredients = [...(db.ingredients || []), ingredient]
   if (stock > 0) receiveStock(db, ingredient, stock, { paid: paid.value, note: 'موجودی اول', by: req.staff?.name || '' })
   if (!(await stored(res, db))) return
-  res.status(201).json(inventoryView(db))
+  res.status(201).json(inventoryView(db, req.department))
 })
 
 app.patch('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const ingredient = (db.ingredients || []).find((i) => i.id === req.params.id)
+  const ingredient = (db.ingredients || []).find((i) => i.id === req.params.id && inDepartment(i, req.department))
   if (!ingredient) return res.status(404).json({ error: 'ماده پیدا نشد' })
   const input = ingredientInput(req.body, { partial: true })
   if (input.error) return res.status(400).json({ error: input.error })
   Object.assign(ingredient, input.value, { updatedAt: new Date().toISOString() })
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db))
+  res.json(inventoryView(db, req.department))
 })
 
 // A stock change: `add` what came in (or, negative, what was thrown away), or `count` what is actually on the
 // shelf (the stock becomes that, and the difference is recorded).
 app.post('/api/admin/inventory/ingredients/:id/stock', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const ingredient = (db.ingredients || []).find((i) => i.id === req.params.id)
+  const ingredient = (db.ingredients || []).find((i) => i.id === req.params.id && inDepartment(i, req.department))
   if (!ingredient) return res.status(404).json({ error: 'ماده پیدا نشد' })
   const amount = Number(req.body?.amount)
   const note = String(req.body?.note || '').trim().slice(0, 120)
@@ -3558,17 +3630,19 @@ app.post('/api/admin/inventory/ingredients/:id/stock', requireAdmin, async (req,
     else moveStock(db, ingredient, amount, 'wasted', { note })
   }
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db))
+  res.json(inventoryView(db, req.department))
 })
 
 // Removing an ingredient also takes it out of every recipe; its past moves stay in the log under its name.
 app.delete('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  if (!(db.ingredients || []).some((i) => i.id === req.params.id)) return res.status(404).json({ error: 'ماده پیدا نشد' })
+  if (!(db.ingredients || []).some((i) => i.id === req.params.id && inDepartment(i, req.department))) {
+    return res.status(404).json({ error: 'ماده پیدا نشد' })
+  }
   db.ingredients = db.ingredients.filter((i) => i.id !== req.params.id)
   for (const recipe of db.recipes || []) recipe.lines = recipe.lines.filter((l) => l.ingredientId !== req.params.id)
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db))
+  res.json(inventoryView(db, req.department))
 })
 
 // A menu item's recipe: the ingredients one serving takes. An empty list removes it (the item then takes nothing
@@ -3576,8 +3650,9 @@ app.delete('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res
 app.put('/api/admin/inventory/recipes/:menuId', requireAdmin, async (req, res) => {
   const db = loadDb()
   const menuId = req.params.menuId
-  if (!(db.menu || []).some((m) => m.id === menuId)) return res.status(404).json({ error: 'آیتم منو پیدا نشد' })
-  const known = new Set((db.ingredients || []).map((i) => i.id))
+  const item = (db.menu || []).find((m) => m.id === menuId && inDepartment(m, req.department))
+  if (!item) return res.status(404).json({ error: 'آیتم منو پیدا نشد' })
+  const known = new Set((db.ingredients || []).filter((i) => inDepartment(i, departmentOf(item))).map((i) => i.id))
   const lines = []
   for (const line of Array.isArray(req.body?.lines) ? req.body.lines : []) {
     const qty = Number(line?.qty)
@@ -3591,11 +3666,12 @@ app.put('/api/admin/inventory/recipes/:menuId', requireAdmin, async (req, res) =
   db.recipes = (db.recipes || []).filter((r) => r.id !== menuId)
   if (lines.length) db.recipes.push({ id: menuId, lines, updatedAt: new Date().toISOString() })
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db))
+  res.json(inventoryView(db, req.department))
 })
 
 app.get('/api/admin/accounting', requireAdmin, (req, res) => {
-  const db = loadDb()
+  const data = loadDb()
+  const db = { ...data, orders: departmentOrders(data.orders, req.department) }
   const days = Math.min(30, Math.max(7, Number(req.query.days) || 14))
   const todayKey = iranDayKey(new Date().toISOString())
 
@@ -3651,7 +3727,7 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
         id: key,
         userId: order.userId || null,
         name: user?.name || order.guestName || (order.seat ? `صندلی ${order.seat}` : 'مهمان'),
-        contact: user?.contact || '',
+        contact: !req.department || ['manager', 'accountant'].includes(req.staff.role) ? user?.contact || '' : '',
         orderCount: 0,
         totalSpent: 0,
         lastOrderAt: order.createdAt,
@@ -3669,7 +3745,8 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
   // The payroll only for those whose role shows salaries (owner, accountant).
   const showSalaries = can(req.staff, 'salaries.view')
   // Deactivated accounts are off the payroll.
-  const salaries = (showSalaries ? (db.staff || []).filter((s) => s.active !== false) : []).map((s) => ({
+  const salaries = (showSalaries ? (db.staff || []).filter((s) => s.active !== false &&
+    (!req.department || req.department === (staffDepartment(s) ?? 'bar'))) : []).map((s) => ({
     id: s.id,
     name: s.name,
     username: s.username,
@@ -3690,9 +3767,9 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
     salaries,
     totalSalaries,
     showSalaries,
-    canEditSalaries: can(req.staff, 'salaries.edit'),
+    canEditSalaries: !req.department && can(req.staff, 'salaries.edit'),
     // For the owner's "clear the figures" (below): how many orders it would take, and how many are still open.
-    ...(can(req.staff, 'stats.reset')
+    ...(!req.department && can(req.staff, 'stats.reset')
       ? {
           canResetStats: true,
           orderCount: db.orders.length,
@@ -3887,9 +3964,9 @@ const EXPENSE_MOST = 10_000_000_000
 /** An expense as the panel gets it: its photo is only whether there is one (the picture comes by its own address). */
 const expenseView = (e) => ({ ...e, photo: Boolean(e.photo) })
 
-app.get('/api/admin/expenses', requireAdmin, (_req, res) => {
+app.get('/api/admin/expenses', requireAdmin, (req, res) => {
   const db = loadDb()
-  const expenses = db.expenses || []
+  const expenses = (db.expenses || []).filter((expense) => inDepartment(expense, req.department))
   res.json({ expenses: expenses.map(expenseView), total: expenses.reduce((sum, e) => sum + (e.amount || 0), 0) })
 })
 
@@ -3899,7 +3976,8 @@ app.post('/api/admin/expenses', requireAdmin, async (req, res) => {
   const amount = Number(req.body?.amount)
   if (!description) return res.status(400).json({ error: 'توضیح هزینه را بنویس' })
   if (!Number.isInteger(amount) || amount <= 0 || amount > EXPENSE_MOST) return res.status(400).json({ error: 'مبلغ معتبر نیست' })
-  const expense = { id: randomUUID(), description, amount, photo: null, by: req.staff?.name || '', createdAt: new Date().toISOString() }
+  const expense = { id: randomUUID(), description, amount, department: req.department ?? 'bar', photo: null,
+    by: req.staff?.name || '', createdAt: new Date().toISOString() }
   db.expenses = [expense, ...(db.expenses || [])]
   if (!(await stored(res, db))) return
   res.status(201).json({ expense: expenseView(expense) })
@@ -3909,7 +3987,7 @@ app.post('/api/admin/expenses', requireAdmin, async (req, res) => {
 // moves to the weighted average of what was left and what came, and the purchase is an expense by itself.
 app.post('/api/admin/expenses/purchase', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const ingredient = (db.ingredients || []).find((i) => i.id === req.body?.ingredientId)
+  const ingredient = (db.ingredients || []).find((i) => i.id === req.body?.ingredientId && inDepartment(i, req.department))
   if (!ingredient) return res.status(404).json({ error: 'ماده پیدا نشد' })
   const amount = Number(req.body?.amount)
   if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: 'مقدار خرید را بنویسید' })
@@ -3926,8 +4004,15 @@ const costView = (i) => ({ id: i.id, name: i.name, unit: i.unit, stock: i.stock,
 
 // What the café earns (product owner, 2026-11-29): each menu item's cost and profit at today's ingredient costs,
 // the profit month by month, and the ingredients with their costs (inventory.js).
-app.get('/api/admin/expenses/profit', requireAdmin, (_req, res) => {
-  const db = loadDb()
+app.get('/api/admin/expenses/profit', requireAdmin, (req, res) => {
+  const data = loadDb()
+  const db = {
+    ...data,
+    orders: departmentOrders(data.orders, req.department),
+    menu: data.menu.filter((item) => inDepartment(item, req.department)),
+    ingredients: (data.ingredients || []).filter((item) => inDepartment(item, req.department)),
+    expenses: (data.expenses || []).filter((item) => inDepartment(item, req.department)),
+  }
   res.json({ months: monthlyProfit(db, 12), items: itemProfits(db), ingredients: (db.ingredients || []).map(costView) })
 })
 
@@ -3938,7 +4023,7 @@ app.put(
   express.raw({ type: () => true, limit: EXPENSE_PHOTO_MAX_BYTES }),
   async (req, res) => {
     const db = loadDb()
-    const expense = (db.expenses || []).find((e) => e.id === req.params.id)
+    const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
     if (!expense) return res.status(404).json({ error: 'هزینه پیدا نشد' })
     const body = Buffer.isBuffer(req.body) ? req.body : null
     const mime = sniffMedia(body)
@@ -3960,7 +4045,7 @@ app.put(
 
 // The photo itself, for the staff only (a receipt is not for anyone to see): the panel reads it with its token.
 app.get('/api/admin/expenses/:id/photo', requireAdmin, (req, res) => {
-  const expense = (loadDb().expenses || []).find((e) => e.id === req.params.id)
+  const expense = (loadDb().expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
   const file = expense?.photo ? mediaPath(expense.photo) : null
   if (!file) return res.status(404).json({ error: 'عکس پیدا نشد' })
   res.set('Cache-Control', 'private, max-age=86400')
@@ -3971,7 +4056,7 @@ app.get('/api/admin/expenses/:id/photo', requireAdmin, (req, res) => {
 
 app.delete('/api/admin/expenses/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const expense = (db.expenses || []).find((e) => e.id === req.params.id)
+  const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
   if (!expense) return res.status(404).json({ error: 'هزینه پیدا نشد' })
   db.expenses = db.expenses.filter((e) => e.id !== expense.id)
   if (!(await stored(res, db))) return
@@ -3980,6 +4065,7 @@ app.delete('/api/admin/expenses/:id', requireAdmin, async (req, res) => {
 })
 
 app.post('/api/admin/accounting/reset', requireAdmin, async (req, res) => {
+  if (req.department) return res.status(409).json({ error: 'صفر کردن آمار فقط در نمای همه بخش‌ها انجام می‌شود' })
   const db = loadDb()
   const orders = db.orders || []
   if (!orders.length) return res.json({ removed: 0 })
@@ -5771,7 +5857,7 @@ async function start() {
   if (defaultedPayments) console.log(`Orders: defaulted ${defaultedPayments} missing payment methods to POS`)
   const swept = sweepMedia(db)
   if (swept) console.log(`Media: removed ${swept} file(s) no message uses`)
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, process.env.PLANB_HOST || undefined, () => {
     console.log(`Plan B API → http://localhost:${PORT}`)
     console.log(
       `Postgres (${info.remote ? 'remote server' : 'PGlite'}) ready · users=${loadDb().users.length} · imported=${Boolean(info.imported)}`,

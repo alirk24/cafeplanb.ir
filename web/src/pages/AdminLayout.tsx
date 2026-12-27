@@ -1,11 +1,14 @@
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { ADMIN_AUTH_EVENT, adminLogout, adminMe, clearAdminToken, getAdminToken, type AdminSession } from '../api'
+import { ADMIN_AUTH_EVENT, adminLogout, adminMe, clearAdminToken, getAdminToken, setAdminDepartment, type AdminSession } from '../api'
 import { useEffect, useState } from 'react'
 import AdminLogin from './AdminLogin'
 import AdminAppBar from '../components/AdminAppBar'
 import { AdminAccessContext } from '../components/AdminAccess'
 import { useNewOrderEvents } from '../realtime'
 import { playSound, useAudioUnlock } from '../sound'
+import type { Department } from '../types'
+
+const departmentLabels = { bar: 'کافی‌شاپ و بار', kitchen: 'آشپزخانه و غذا' }
 
 /**
  * The staff panel's sections, in the order the picker lists them, each with the permission it needs (staff.js on
@@ -16,7 +19,7 @@ export const SECTIONS: { path: string; label: string; permission: string | null 
   { path: '/admin/inventory', label: 'انبار', permission: 'inventory.view' },
   { path: '/admin/menu', label: 'منو', permission: 'menu.view' },
   { path: '/admin/accounting', label: 'حسابداری', permission: 'accounting.view' },
-  { path: '/admin/expenses', label: 'هزینه‌ها', permission: 'expenses' },
+  { path: '/admin/expenses', label: 'هزینه‌ها و سود', permission: 'expenses.view' },
   { path: '/admin/xp', label: 'امتیازها', permission: 'xp' },
   { path: '/admin/missions', label: 'ماموریت‌ها', permission: 'missions' },
   { path: '/admin/skills', label: 'مهارت‌ها', permission: 'community' },
@@ -39,12 +42,15 @@ export const SECTIONS: { path: string; label: string; permission: string | null 
 export default function AdminLayout() {
   const [session, setSession] = useState<AdminSession | null>(null)
   const [checking, setChecking] = useState(Boolean(getAdminToken()))
+  const [department, setDepartment] = useState<Department | null>(null)
+  const role = session?.staff.role
+  const fixedDepartment = role === 'cook' || role === 'food_manager' ? 'kitchen' :
+    role && ['manager', 'barista', 'storekeeper', 'accountant'].includes(role) ? 'bar' : null
   // Live notice of a customer's new order, on any admin section, with a bell from sound.ts.
   const [orderAlerts, setOrderAlerts] = useState<{ id: string; text: string }[]>([])
-  // Keep ringing the alarm until the staff member dismisses every alert.
-  const [alertSoundTimer, setAlertSoundTimer] = useState<number | null>(null)
   const navigate = useNavigate()
   const { pathname } = useLocation()
+  useEffect(() => () => setAdminDepartment(null), [])
 
   // Who this device is signed in as (a token from before roles is no longer accepted and leads to sign-in).
   useEffect(() => {
@@ -59,7 +65,12 @@ export default function AdminLayout() {
   }, [])
 
   useEffect(() => {
-    const ended = () => setSession(null)
+    const ended = () => {
+      setSession(null)
+      setAdminDepartment(null)
+      setDepartment(null)
+      setOrderAlerts([])
+    }
     window.addEventListener(ADMIN_AUTH_EVENT, ended)
     return () => window.removeEventListener(ADMIN_AUTH_EVENT, ended)
   }, [])
@@ -67,30 +78,26 @@ export default function AdminLayout() {
   // The browser only plays sound after a tap or key press, so the first one in the panel wakes the audio.
   useAudioUnlock()
   useNewOrderEvents(({ order }) => {
+    if (department && order.departments && !order.departments.includes(department)) return
     playSound('order')
-    const seat = order.seat ? 'فیرشيشه صندلی ' + order.seat : ''
+    const seat = order.seat ? ` · صندلی ${order.seat}` : ''
     const name = order.customerName || ''
-    const text = 'سفارش جدید' + seat + (name ? 'فردا نام: ' + name : '')
+    const text = 'سفارش جدید' + seat + (name ? ` · ${name}` : '')
     setOrderAlerts((prev) => {
-      const next = [...prev.filter((a) => a.id !== order.id), { id: order.id, text, at: Date.now() }]
+      const next = [...prev.filter((a) => a.id !== order.id), { id: order.id, text }]
       document.title = '(' + next.length + ') سفارش جدید - کافه پلنبی'
       return next
     })
   })
 
   const allowed = SECTIONS.filter((s) => s.permission === null || session?.permissions.includes(s.permission))
-  {/* Keep ringing the alarm while there are undismissed alerts. */}
+  const hasOrderAlerts = orderAlerts.length > 0
   useEffect(() => {
-  if (orderAlerts.length > 0 && alertSoundTimer === null) {
-  const id = window.setInterval(() => playSound('order'), 3000)
-  setAlertSoundTimer(id)
-  }
-  if (orderAlerts.length === 0 && alertSoundTimer !== null) {
-  window.clearInterval(alertSoundTimer)
-  setAlertSoundTimer(null)
-  }
-  }, [orderAlerts.length, alertSoundTimer])
-  
+    if (!hasOrderAlerts) return
+    const timer = window.setInterval(() => playSound('order'), 3000)
+    return () => window.clearInterval(timer)
+  }, [hasOrderAlerts])
+
   // The section on screen; a deeper address still counts as its section.
   const current =
     SECTIONS.filter((s) => s.path !== '/' && (pathname === s.path || pathname.startsWith(`${s.path}/`)))
@@ -110,6 +117,8 @@ export default function AdminLayout() {
       // Signed out on this device either way.
     }
     clearAdminToken()
+    setAdminDepartment(null)
+    setDepartment(null)
     setSession(null)
     navigate('/admin')
   }
@@ -137,7 +146,26 @@ export default function AdminLayout() {
           onPick={(path) => navigate(path)}
           who={`${session.staff.name} · ${session.staff.roleLabel}`}
         />
-        <div className="app-shell admin-body">{currentAllowed && <Outlet />}</div>
+        <div className="app-shell admin-body">
+          {role === 'owner' && (
+            <label className="admin-department">
+              <span>بخش مدیریت</span>
+              <select className="skill-input" value={department ?? ''} onChange={(event) => {
+                const selected = (event.target.value || null) as Department | null
+                setAdminDepartment(selected)
+                setDepartment(selected)
+                setOrderAlerts([])
+                document.title = 'کافه پلنبی'
+              }}>
+                <option value="">همه بخش‌ها</option>
+                <option value="bar">{departmentLabels.bar}</option>
+                <option value="kitchen">{departmentLabels.kitchen}</option>
+              </select>
+            </label>
+          )}
+          {fixedDepartment && <p className="admin-department">{departmentLabels[fixedDepartment]}</p>}
+          {currentAllowed && <Outlet key={department ?? 'all'} />}
+        </div>
 
         {orderAlerts.length > 0 && (
           <div className="order-alerts" role="status" aria-live="polite">

@@ -4,6 +4,7 @@ import type {
   AppliedDiscount,
   BotLevel,
   Campaign,
+  Department,
   CollabProposal,
   GameKind,
   IncomingJoinRequestView,
@@ -197,6 +198,10 @@ export async function fetchMenu() {
   return answer
 }
 
+export function fetchAdminMenu() {
+  return request<MenuAnswer>('/api/admin/menu', { headers: adminHeaders() })
+}
+
 /** A menu item as the staff form sends it. */
 export type MenuItemInput = { category: string; name: string; price: number; desc: string }
 
@@ -352,6 +357,7 @@ export type InventoryUnit = 'g' | 'ml' | 'pcs'
 
 export type Ingredient = {
   id: string
+  department?: Department
   name: string
   unit: InventoryUnit
   stock: number
@@ -371,6 +377,7 @@ export type RecipeLine = { ingredientId: string; qty: number }
 
 export type InventoryItem = {
   id: string
+  department: Department
   name: string
   category: string
   lines: RecipeLine[]
@@ -1427,7 +1434,7 @@ export function reviewMyOrder(id: string, payload: { rating: number; review?: st
 
 // —— Staff accounts and roles (admin) ——
 
-export type StaffRole = 'owner' | 'manager' | 'barista' | 'storekeeper' | 'community' | 'accountant'
+export type StaffRole = 'owner' | 'manager' | 'barista' | 'storekeeper' | 'community' | 'accountant' | 'food_manager' | 'cook'
 
 export type StaffMember = {
   id: string
@@ -1611,8 +1618,16 @@ export function adminFetchAudit() {
   return request<{ entries: StaffLogEntry[] }>('/api/admin/audit', { headers: adminHeaders() })
 }
 
-function adminHeaders() {
-  return { 'x-admin-token': getAdminToken() }
+let adminDepartment: Department | null = null
+
+export function setAdminDepartment(department: Department | null) {
+  adminDepartment = department
+}
+
+function adminHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'x-admin-token': getAdminToken() }
+  if (adminDepartment) headers['x-planb-department'] = adminDepartment
+  return headers
 }
 
 /** Staff: customer feature switches, the address allow-list, and members with their subscription. */

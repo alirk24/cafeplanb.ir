@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto'
+import { departmentOf, departmentOrder, orderDepartments } from './departments.js'
 import { PAYMENT_TYPES, recordedPaymentType } from './orderViews.js'
 
 /**
@@ -161,7 +162,10 @@ export function reservedStock(db, exceptOrderId = null) {
   for (const order of db.orders || []) {
     if (!OPEN_STATUSES.has(order.status) || order.stockTaken || order.id === exceptOrderId) continue
     if (new Date(order.createdAt).getTime() < since) continue
-    for (const [id, amount] of Object.entries(orderNeeds(db, order))) held[id] = tidy((held[id] || 0) + amount)
+    const remaining = order.tickets
+      ? order.items.filter((line) => !order.tickets[departmentOf(line)]?.stockTaken)
+      : order.items
+    for (const [id, amount] of Object.entries(orderNeeds(db, { items: remaining }))) held[id] = tidy((held[id] || 0) + amount)
   }
   return held
 }
@@ -230,6 +234,7 @@ export function moveStock(db, ingredient, change, reason, extra = {}) {
     id: randomUUID(),
     at: ingredient.updatedAt,
     ingredientId: ingredient.id,
+    department: departmentOf(ingredient),
     name: ingredient.name,
     unit: ingredient.unit,
     change: tidy(change),
@@ -244,10 +249,15 @@ export function moveStock(db, ingredient, change, reason, extra = {}) {
 /** What an order takes from the store, summed per ingredient: { ingredientId: amount }. */
 function orderNeeds(db, order) {
   const need = {}
+  const ingredients = new Map((db.ingredients || []).map((ingredient) => [ingredient.id, ingredient]))
   for (const line of order.items || []) {
     const recipe = recipeOf(db, line.id)
     if (!recipe) continue
-    for (const part of recipe.lines) need[part.ingredientId] = tidy((need[part.ingredientId] || 0) + part.qty * line.qty)
+    for (const part of recipe.lines) {
+      const ingredient = ingredients.get(part.ingredientId)
+      if (ingredient && departmentOf(ingredient) !== departmentOf(line)) continue
+      need[part.ingredientId] = tidy((need[part.ingredientId] || 0) + part.qty * line.qty)
+    }
   }
   return need
 }
@@ -368,6 +378,7 @@ export function receiveStock(db, ingredient, amount, { paid = null, note = '', b
     by,
     createdAt: move.at,
     kind: 'stock',
+    department: departmentOf(ingredient),
     ingredientId: ingredient.id,
     qty: tidy(amount),
     unit: ingredient.unit,
@@ -417,6 +428,14 @@ function estimateOrderCost(db, order, amounts) {
 function orderCostDetails(db, order) {
   if (Number.isFinite(order.cost)) {
     return { cost: order.cost, estimated: false, incomplete: order.costIncomplete }
+  }
+  if (order.tickets) {
+    const costs = orderDepartments(order).map((department) => orderCostDetails(db, departmentOrder(order, department)))
+    return {
+      cost: costs.reduce((total, entry) => total + entry.cost, 0),
+      estimated: costs.some((entry) => entry.estimated),
+      incomplete: costs.some((entry) => entry.incomplete),
+    }
   }
   return { ...estimateOrderCost(db, order, order.stockTaken || orderNeeds(db, order)), estimated: true }
 }

@@ -86,7 +86,7 @@ function Invoice({ order, photos }: { order: Order; photos: Record<string, strin
         </div>
       )}
       <div className="between total">
-        {discount ? 'قابل پرداخت' : 'جمع سفارش'}
+        {order.splitTicket ? 'سهم این بخش' : discount ? 'قابل پرداخت' : 'جمع سفارش'}
         <Price value={order.total} />
       </div>
       {order.rating ? (
@@ -223,8 +223,11 @@ export default function OrdersPage() {
   }
 
   function details(o: Order) {
-    const next = nextStatus[o.status]
-    const cancelAllowed = !['ready', 'done'].includes(o.status) || can('orders.cancelReady')
+    const mixed = new Set(o.items.map((item) => item.department ?? 'bar')).size > 1
+    const ticketLocked = o.splitTicket && o.status === 'cancelled'
+    const next = ticketLocked ? undefined : nextStatus[o.status]
+    const hasReadyTicket = Object.values(o.tickets ?? {}).some((ticket) => ['ready', 'done'].includes(ticket.status))
+    const cancelAllowed = !o.splitTicket && ((!['ready', 'done'].includes(o.status) && !hasReadyTicket) || can('orders.cancelReady'))
     const payment = orderPayment(o)
     return (
       <>
@@ -258,11 +261,18 @@ export default function OrdersPage() {
             )}
           </div>
         </div>
+        {mixed && (
+          <p className="order-departments">
+            کافی‌شاپ و بار · {STATUS_LABEL[o.tickets?.bar?.status ?? o.status]}
+            {' / '}آشپزخانه و غذا · {STATUS_LABEL[o.tickets?.kitchen?.status ?? o.status]}
+          </p>
+        )}
         <Invoice order={o} photos={photos} />
         {editable && (
           <>
+            {can('orders.payment') && (
             <div className="formGroup">
-              <div className="label">روش پرداخت</div>
+              <div className="label">{o.splitTicket ? 'روش پرداخت کل سفارش' : 'روش پرداخت'}</div>
               <div className="payment">
                 {paymentTypes.map((method) => (
                   <button
@@ -278,6 +288,7 @@ export default function OrdersPage() {
                 ))}
               </div>
             </div>
+            )}
             <div className="formGroup">
               <div className="between">
                 <label className="label" htmlFor="staff-note">
@@ -315,7 +326,7 @@ export default function OrdersPage() {
                 </button>
               )}
               <select
-                disabled={saving}
+                disabled={saving || ticketLocked}
                 aria-label="تغییر وضعیت سفارش"
                 value=""
                 onChange={(event) => changeStatus(o.id, event.target.value as OrderStatus)}
@@ -334,7 +345,7 @@ export default function OrdersPage() {
                 ))}
               </select>
             </div>
-            {(o.status === 'new' || o.status === 'preparing') && (
+            {!o.splitTicket && (o.status === 'new' || (!mixed && o.status === 'preparing')) && (
               <button className="edit-order" disabled={saving} onClick={() => setEditor(o)}>
                 ویرایش و تخفیف
               </button>

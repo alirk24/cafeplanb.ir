@@ -18,6 +18,7 @@ import { PRICED_PER, PRICED_UNIT, averageCost, formatUnitCost } from '../costs'
 import { latinInput } from '../latinKeys'
 import { formatDate, formatPrice, formatTime, PAYMENT_LABEL } from '../utils'
 import { formatAmount } from './AdminInventoryPage'
+import { useAdminAccess } from '../components/AdminAccess'
 
 /** A receipt's photo is made a JPEG no wider or taller than this before it is sent (a phone's photo is far bigger). */
 const PHOTO_EDGE = 1600
@@ -52,6 +53,7 @@ type Tab = 'expenses' | 'purchase' | 'items' | 'months'
  *  - سود ماهانه: sales less the cost of what was sold less the other expenses, month by month, as a chart.
  */
 export default function AdminExpensesPage() {
+  const canWrite = useAdminAccess().can('expenses')
   const [tab, setTab] = useState<Tab>('expenses')
   const [profit, setProfit] = useState<ProfitView | null>(null)
   const [expenses, setExpenses] = useState<Expense[] | null>(null)
@@ -175,14 +177,14 @@ export default function AdminExpensesPage() {
             ['items', 'سود هر آیتم'],
             ['months', 'سود ماهانه'],
           ] as [Tab, string][]
-        ).map(([key, label]) => (
+        ).filter(([key]) => key !== 'purchase' || canWrite).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className={`cat-btn${tab === key ? ' active' : ''}`} onClick={() => setTab(key)}>
             {label}
           </button>
         ))}
       </div>
 
-      {tab !== 'expenses' && error && <p className="error-text">{error}</p>}
+      {(tab !== 'expenses' || !canWrite) && error && <p className="error-text">{error}</p>}
       {tab !== 'expenses' && !profit && !error && <p className="empty">در حال محاسبه…</p>}
       {tab === 'purchase' && profit && <PurchaseTab ingredients={profit.ingredients} onDone={load} />}
       {tab === 'items' && profit && <ItemsTab items={profit.items} />}
@@ -190,7 +192,7 @@ export default function AdminExpensesPage() {
 
       {tab === 'expenses' && (
       <>
-      <form className="campaign-form expense-form" onSubmit={submit}>
+      {canWrite && <form className="campaign-form expense-form" onSubmit={submit}>
         <h2>ثبت هزینه</h2>
         <label>
           <span>توضیحات</span>
@@ -250,7 +252,7 @@ export default function AdminExpensesPage() {
         <button type="submit" className="btn btn-primary" disabled={saving}>
           {saving ? 'در حال ثبت…' : 'ثبت هزینه'}
         </button>
-      </form>
+      </form>}
 
       {expenses === null ? (
         <p className="empty">در حال بارگذاری…</p>
@@ -275,9 +277,9 @@ export default function AdminExpensesPage() {
                     عکس
                   </button>
                 )}
-                <button type="button" className={`btn btn-sm ${confirming === e.id ? 'btn-danger' : 'btn-ghost'}`} onClick={() => remove(e.id)}>
+                {canWrite && <button type="button" className={`btn btn-sm ${confirming === e.id ? 'btn-danger' : 'btn-ghost'}`} onClick={() => remove(e.id)}>
                   {confirming === e.id ? 'مطمئنی؟ حذف' : 'حذف'}
-                </button>
+                </button>}
               </div>
             </li>
           ))}

@@ -55,7 +55,7 @@ const SEED = `
   s.users.unshift({ id: 'u2', name: 'دو', token: 't2' })
   s.orders.unshift({ id: 'o1', createdAt: '2026-11-01T10:00:00.000Z', total: 1 })
   s.orders.unshift({ id: 'o2', createdAt: '2026-11-02T10:00:00.000Z', total: 2 })
-  s.menu.push({ id: 'c2', category: 'چای', name: 'چای', price: 40000, desc: '' })
+  s.menu.push({ id: 'c2', category: 'چای', name: 'چای', price: 40000, desc: '', department: 'bar' })
   s.conversations.unshift({ id: 'k1', key: 'u1:u2', userIds: ['u1', 'u2'], messages: [
     { id: 'm1', fromUserId: 'u1', createdAt: '2026-11-01T10:00:00.000Z', text: 'سلام' },
     { id: 'm2', fromUserId: 'u2', createdAt: '2026-11-01T10:00:00.000Z', text: 'سلام به تو' },

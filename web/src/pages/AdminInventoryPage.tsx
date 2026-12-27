@@ -546,7 +546,7 @@ function RecipesTab({ view, busy, run }: TabProps) {
             {editing === item.id ? (
               <RecipeEditor
                 lines={item.lines}
-                ingredients={view.ingredients}
+                ingredients={view.ingredients.filter((ingredient) => (ingredient.department ?? 'bar') === item.department)}
                 busy={busy}
                 onCancel={() => setEditing(null)}
                 onSave={async (lines) => {

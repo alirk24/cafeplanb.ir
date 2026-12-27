@@ -6,7 +6,7 @@ import {
   adminReorderMenu,
   adminSetMenuPhoto,
   adminUpdateMenuItem,
-  fetchMenu,
+  fetchAdminMenu,
   menuPhotoUrl,
   type MenuItemInput,
 } from '../api'
@@ -103,7 +103,7 @@ export default function AdminMenuPage() {
 
   const load = useCallback(async () => {
     try {
-      setMenu((await fetchMenu()).menu)
+      setMenu((await fetchAdminMenu()).menu)
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'بارگذاری منو ناموفق بود')

@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS menu_items (
 );
 -- A menu item's photo (2026-11-22): { id, mime, size, updatedAt } of its file in media/, or null for none.
 ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS photo JSONB;
+ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS department TEXT CHECK (department IN ('bar', 'kitchen'));
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -305,12 +306,12 @@ const LISTS = [
     table: 'menu_items',
     list: 'menu',
     ordered: true,
-    upsert: `INSERT INTO menu_items (id, category, name, price, "desc", photo)
+    upsert: `INSERT INTO menu_items (id, category, name, price, "desc", photo, department)
       SELECT e->>'id', e->>'category', e->>'name', (e->>'price')::int, COALESCE(e->>'desc', ''),
-        NULLIF(e->'photo', 'null'::jsonb)
+        NULLIF(e->'photo', 'null'::jsonb), e->>'department'
       FROM jsonb_array_elements($1::jsonb) e
       ON CONFLICT (id) DO UPDATE SET category = EXCLUDED.category, name = EXCLUDED.name,
-        price = EXCLUDED.price, "desc" = EXCLUDED."desc", photo = EXCLUDED.photo`,
+        price = EXCLUDED.price, "desc" = EXCLUDED."desc", photo = EXCLUDED.photo, department = EXCLUDED.department`,
   },
   { table: 'users', list: 'users', ordered: true, upsert: dataUpsert('users') },
   { table: 'ingredients', list: 'ingredients', ordered: true, upsert: dataUpsert('ingredients') },
@@ -440,7 +441,7 @@ async function hydrate(client = pg) {
     for (const r of (await client.query('SELECT name, ids FROM row_order')).rows) order.set(r.name, r.ids)
   }
 
-  const menu = await client.query('SELECT id, category, name, price, "desc", photo FROM menu_items ORDER BY id')
+  const menu = await client.query('SELECT id, category, name, price, "desc", photo, department FROM menu_items ORDER BY id')
   const menuRows = menu.rows.map((r) => ({
     id: r.id,
     category: r.category,
@@ -448,6 +449,7 @@ async function hydrate(client = pg) {
     price: Number(r.price),
     desc: r.desc || '',
     ...(r.photo ? { photo: r.photo } : {}),
+    ...(r.department ? { department: r.department } : {}),
   }))
   db.menu = inStoredOrder(menuRows, order.get('menu_items'))
 
@@ -525,8 +527,8 @@ function takeSnapshot(db) {
           if (!snap.messages.has(k)) snap.messages.set(k, JSON.stringify({ c: item.id, m }))
         }
       } else if (table === 'menu_items') {
-        const { id, category, name, price, desc, photo } = item
-        rows.set(id, JSON.stringify({ id, category, name, price, desc: desc || '', photo: photo || null }))
+        const { id, category, name, price, desc, photo, department } = item
+        rows.set(id, JSON.stringify({ id, category, name, price, desc: desc || '', photo: photo || null, department }))
       } else {
         rows.set(item.id, JSON.stringify(item))
       }

@@ -1,9 +1,12 @@
+export type Department = 'bar' | 'kitchen'
+
 export type MenuItem = {
   id: string
   category: string
   name: string
   price: number
   desc: string
+  department?: Department
   /** The item's photo: its file id (shown from menuPhotoUrl), or null for none. */
   photo?: string | null
   /**
@@ -17,6 +20,7 @@ export type CartItem = MenuItem & { qty: number }
 
 export type OrderItem = {
   id: string
+  department?: Department
   name: string
   price: number
   qty: number
@@ -53,6 +57,8 @@ export type PaymentType = 'pos' | 'cash' | 'card' | 'unpaid'
 
 export type Order = {
   id: string
+  splitTicket?: boolean
+  tickets?: Partial<Record<Department, { status: OrderStatus }>>
   seat: number | null
   items: OrderItem[]
   note: string

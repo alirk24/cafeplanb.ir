@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ADMIN_AUTH_EVENT, AUTH_CHANGED_EVENT, CHAT_ANSWERS, forgetAnswers, getAdminToken, getUserToken } from './api'
-import type { BattleFrame, SiegeFrame, SocialMessage, SumoFrame } from './types'
+import type { BattleFrame, Department, SiegeFrame, SocialMessage, SumoFrame } from './types'
 
 /** A conversation with `peerId` changed; `message` is the one added or changed, when there was exactly one. */
 export type ThreadEvent = {
@@ -20,6 +20,7 @@ export type NewOrderEvent = {
     id: string
     seat: number | null
     total: number
+    departments?: Department[]
     customerName: string | null
     createdAt: string
   }

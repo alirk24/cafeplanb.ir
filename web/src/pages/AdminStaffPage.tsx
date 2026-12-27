@@ -18,6 +18,7 @@ import { latinInput } from '../latinKeys'
 const PERMISSION_LABEL: Record<string, string> = {
   'orders.view': 'دیدن سفارش‌ها',
   'orders.edit': 'تغییر وضعیت سفارش',
+  'orders.payment': 'ثبت پرداخت سفارش',
   'orders.cancelReady': 'لغو سفارش آماده',
   'menu.view': 'دیدن منو',
   'menu.edit': 'ویرایش منو',
@@ -25,6 +26,7 @@ const PERMISSION_LABEL: Record<string, string> = {
   'inventory.receive': 'ورود کالا',
   'inventory.manage': 'مدیریت انبار و دستور تهیه',
   'accounting.view': 'حسابداری',
+  'expenses.view': 'دیدن هزینه‌ها و سود',
   expenses: 'هزینه‌ها',
   'stats.reset': 'صفر کردن آمار فروش',
   xp: 'امتیاز فعالیت‌ها',

@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { test } from 'node:test'
+
+async function startApp(t, port, password) {
+  const data = await mkdtemp(join(tmpdir(), 'planb-departments-'))
+  const app = spawn(process.execPath, ['server/index.js'], {
+    cwd: new URL('../', import.meta.url),
+    env: { ...process.env, PORT: String(port), PLANB_HOST: '127.0.0.1', PLANB_DATA_DIR: data, DATABASE_URL: '', ADMIN_PASSWORD: password,
+      SMS_AUTH_API_KEY: '', SMS_API_KEY: '', SMTP_USER: '', SMTP_PASS: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  const closed = once(app, 'close')
+  t.after(async () => {
+    app.kill()
+    await closed
+    await rm(data, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 })
+  })
+  let log = ''
+  app.stdout.on('data', (chunk) => { log += chunk })
+  app.stderr.on('data', (chunk) => { log += chunk })
+  const startupDeadline = Date.now() + 30_000
+  while (app.exitCode === null && Date.now() < startupDeadline) {
+    if (log.includes('Plan B API')) return { ready: true, log }
+    await delay(100)
+  }
+  return { ready: false, log }
+}
+
+test('a shared order has scoped queues, stock and financial reports', { timeout: 60_000 }, async (t) => {
+  const portProbe = createServer().listen(0, '127.0.0.1')
+  await once(portProbe, 'listening')
+  const { port } = portProbe.address()
+  await new Promise((resolve) => portProbe.close(resolve))
+
+  const url = `http://127.0.0.1:${port}`
+  const password = 'test-only-password'
+  let app = await startApp(t, port, password)
+  // Windows can reserve the loopback port this particular database path hashes to.
+  for (let retries = 0; retries < 3 && !app.ready && app.log.includes('listen EACCES'); retries += 1) {
+    app = await startApp(t, port, password)
+  }
+  assert.ok(app.ready, app.log || 'Plan B did not start')
+
+  async function request(path, { token, department, method = 'GET', body, status = 200 } = {}) {
+    const headers = {}
+    if (token) headers['x-admin-token'] = token
+    if (department) headers['x-planb-department'] = department
+    if (body) headers['content-type'] = 'application/json'
+    const response = await fetch(`${url}/api${path}`, { method, headers, body: JSON.stringify(body) })
+    const answer = await response.json()
+    assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(answer)}`)
+    return answer
+  }
+  const login = async (username) => (await request('/admin/login', { method: 'POST', body: { username, password } })).token
+  const owner = await login('owner')
+  const staff = {}
+  for (const role of ['food_manager', 'cook', 'barista']) {
+    const username = `test-${role}`
+    await request('/admin/staff', { token: owner, method: 'POST', status: 201, body: { name: role, username, role, password } })
+    staff[role] = await login(username)
+  }
+
+  const kitchen = { token: staff.food_manager, department: 'bar' }
+  const bar = { token: owner, department: 'bar' }
+  const legacyMenu = await request('/admin/menu', bar)
+  assert.ok(legacyMenu.menu.length > 0)
+  assert.deepEqual((await request('/admin/menu', kitchen)).menu, [])
+
+  async function createMenu(name, price, actor) {
+    const { item } = await request('/admin/menu', { ...actor, method: 'POST', status: 201, body: { name, price, category: 'Test items' } })
+    const { ingredients } = await request('/admin/inventory/ingredients', {
+      ...actor, method: 'POST', status: 201, body: { name: 'Test stock', unit: 'pcs', stock: 10, unitCost: 4 },
+    })
+    return { item, ingredient: ingredients.find((entry) => entry.name === 'Test stock') }
+  }
+  const food = await createMenu('Test meal', 301, kitchen)
+  const drink = await createMenu('Test drink', 200, bar)
+  assert.equal(food.item.department, 'kitchen')
+  assert.equal(drink.item.department, 'bar')
+  assert.notEqual(food.ingredient.id, drink.ingredient.id)
+  await request(`/admin/inventory/ingredients/${drink.ingredient.id}`, { ...kitchen, method: 'PATCH', status: 404, body: { unitCost: 80 } })
+  await request(`/admin/inventory/recipes/${food.item.id}`, {
+    ...kitchen, method: 'PUT', status: 400, body: { lines: [{ ingredientId: drink.ingredient.id, qty: 1 }] },
+  })
+  for (const [actor, product] of [[kitchen, food], [bar, drink]]) {
+    await request(`/admin/inventory/recipes/${product.item.id}`, {
+      ...actor, method: 'PUT', body: { lines: [{ ingredientId: product.ingredient.id, qty: 1 }] },
+    })
+    await request('/admin/expenses', { ...actor, method: 'POST', status: 201, body: { description: product.item.name, amount: 10 } })
+  }
+
+  const { order } = await request('/admin/orders', {
+    token: owner, method: 'POST', status: 201,
+    body: { items: [{ id: food.item.id, qty: 1 }, { id: drink.item.id, qty: 1 }], discount: { type: 'amount', value: 99 } },
+  })
+  const cook = { token: staff.cook, department: 'bar' }
+  const barista = { token: staff.barista, department: 'kitchen' }
+  const [foodTicket] = (await request('/admin/orders', cook)).orders
+  const [barTicket] = (await request('/admin/orders', barista)).orders
+  assert.deepEqual(foodTicket.items.map((item) => item.id), [food.item.id])
+  assert.deepEqual(barTicket.items.map((item) => item.id), [drink.item.id])
+  assert.equal(foodTicket.total + barTicket.total, order.total)
+  assert.equal(foodTicket.discountAmount + barTicket.discountAmount, 99)
+  assert.equal(foodTicket.total, 242)
+
+  const path = `/admin/orders/${order.id}`
+  await request(`${path}/payment`, { ...cook, method: 'PATCH', status: 403, body: { paymentType: 'pos' } })
+  await request(`${path}/payment`, { ...barista, method: 'PATCH', body: { paymentType: 'pos' } })
+  await request(`${path}/note`, { ...cook, method: 'PATCH', body: { note: 'Kitchen note' } })
+  assert.equal((await request('/admin/orders', barista)).orders[0].adminNote, '')
+  await request(path, { ...cook, method: 'PATCH', body: { status: 'done' } })
+  assert.equal((await request('/admin/orders', { token: owner })).orders[0].status, 'preparing')
+  assert.equal((await request('/admin/orders', barista)).orders[0].status, 'new')
+  assert.equal((await request('/admin/inventory', cook)).ingredients[0].stock, 9)
+  assert.equal((await request('/admin/inventory', barista)).ingredients.find((i) => i.id === drink.ingredient.id).stock, 10)
+
+  await request(path, { ...cook, method: 'PATCH', body: { status: 'done' } })
+  assert.equal((await request('/admin/inventory', cook)).ingredients[0].stock, 9)
+  await request(path, { ...barista, method: 'PATCH', body: { status: 'done' } })
+  const [delivered] = (await request('/admin/orders', { token: owner })).orders
+  assert.equal(delivered.status, 'done')
+  assert.ok(delivered.deliveredAt)
+
+  for (const [actor, ticket] of [[cook, foodTicket], [barista, barTicket]]) {
+    assert.equal((await request('/admin/accounting', actor)).today.revenue, ticket.total)
+    const { months } = await request('/admin/expenses/profit', actor)
+    assert.equal(months.at(-1).payments.pos.total, ticket.total)
+    assert.equal(months.at(-1).profit, ticket.total - 4 - 10)
+    assert.equal((await request('/admin/expenses', actor)).expenses.length, 1)
+  }
+  assert.equal((await request('/admin/accounting', { token: owner })).today.revenue, order.total)
+  await request(path, { token: owner, method: 'PATCH', body: { status: 'cancelled' } })
+  assert.equal((await request('/admin/accounting', cook)).today.revenue, 0)
+  assert.equal((await request('/admin/inventory', cook)).ingredients[0].stock, 10)
+  assert.equal((await request('/admin/inventory', barista)).ingredients.find((i) => i.id === drink.ingredient.id).stock, 10)
+})

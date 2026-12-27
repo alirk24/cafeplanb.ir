@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { createStaffOrder, fetchMenu, updateOrderContents, type StaffDiscount } from '../api'
+import { createStaffOrder, fetchAdminMenu, updateOrderContents, type StaffDiscount } from '../api'
 import type { MenuItem, Order } from '../types'
 import { formatPrice } from '../utils'
 
@@ -49,7 +49,7 @@ export default function StaffOrderEditor({
   const [error, setError] = useState('')
 
   useEffect(() => {
-    fetchMenu()
+    fetchAdminMenu()
       .then((answer) => {
         setMenu(answer.menu)
         if (answer.maxPerItem) setMaxPerItem(answer.maxPerItem)

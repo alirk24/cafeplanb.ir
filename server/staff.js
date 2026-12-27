@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto'
 import { latinKeys, persianLetters } from './latinKeys.js'
+import { DEPARTMENTS, staffDepartment } from './departments.js'
 
 /**
  * Staff accounts and roles for the admin panel (product owner, 2026-11-22).
@@ -15,6 +16,7 @@ import { latinKeys, persianLetters } from './latinKeys.js'
 export const PERMISSIONS = [
   'orders.view',
   'orders.edit',
+  'orders.payment',
   'orders.cancelReady',
   'menu.view',
   'menu.edit',
@@ -22,6 +24,7 @@ export const PERMISSIONS = [
   'inventory.receive',
   'inventory.manage',
   'accounting.view',
+  'expenses.view',
   // The café's expenses, each with what it was for, how much, and a photo of its receipt (product owner, 2026-11-25).
   'expenses',
   // Clearing the sales figures (product owner, 2026-11-24): the owner's alone, so no other role lists it.
@@ -47,13 +50,22 @@ export const ROLES = {
   manager: {
     label: 'مدیر کافه',
     permissions: [
-      'orders.view', 'orders.edit', 'orders.cancelReady', 'menu.view', 'menu.edit', 'inventory.view',
-      'inventory.receive', 'inventory.manage', 'accounting.view', 'expenses', 'qr', 'campaigns', 'reports', 'missions',
+      'orders.view', 'orders.edit', 'orders.payment', 'orders.cancelReady', 'menu.view', 'menu.edit', 'inventory.view',
+      'inventory.receive', 'inventory.manage', 'accounting.view', 'expenses.view', 'expenses', 'qr', 'campaigns', 'reports', 'missions',
     ],
   },
   barista: {
     label: 'باریستا / صندوق',
-    permissions: ['orders.view', 'orders.edit', 'menu.view', 'inventory.view', 'inventory.receive'],
+    permissions: ['orders.view', 'orders.edit', 'orders.payment', 'menu.view', 'inventory.view', 'inventory.receive', 'accounting.view', 'expenses.view'],
+  },
+  food_manager: {
+    label: 'مدیر غذا',
+    permissions: ['orders.view', 'orders.edit', 'orders.payment', 'orders.cancelReady', 'menu.view', 'menu.edit', 'inventory.view',
+      'inventory.receive', 'inventory.manage', 'accounting.view', 'expenses.view', 'expenses'],
+  },
+  cook: {
+    label: 'آشپز',
+    permissions: ['orders.view', 'orders.edit', 'menu.view', 'inventory.view', 'inventory.receive', 'accounting.view', 'expenses.view'],
   },
   storekeeper: {
     label: 'انباردار',
@@ -62,7 +74,7 @@ export const ROLES = {
   community: { label: 'مسئول باشگاه', permissions: ['campaigns', 'community', 'reports', 'emails', 'missions'] },
   accountant: {
     label: 'حسابدار',
-    permissions: ['orders.view', 'inventory.view', 'accounting.view', 'expenses', 'salaries.view'],
+    permissions: ['orders.view', 'inventory.view', 'accounting.view', 'expenses.view', 'expenses', 'salaries.view'],
   },
 }
 
@@ -82,8 +94,9 @@ const RULES = [
   ['POST', /^\/orders$/, 'orders.edit', 'ثبت سفارش از پنل'],
   ['PATCH', /^\/orders\/[^/]+$/, 'orders.edit', 'تغییر وضعیت سفارش'],
   ['PATCH', /^\/orders\/[^/]+\/note$/, 'orders.edit', 'ویرایش یادداشت کافه'],
-  ['PATCH', /^\/orders\/[^/]+\/payment$/, 'orders.edit', 'تغییر نوع پرداخت سفارش'],
+  ['PATCH', /^\/orders\/[^/]+\/payment$/, 'orders.payment', 'تغییر نوع پرداخت سفارش'],
   ['PUT', /^\/orders\/[^/]+\/contents$/, 'orders.edit', 'ویرایش سفارش و تخفیف'],
+  ['GET', /^\/menu$/, 'menu.view', null],
   ['POST', /^\/menu$/, 'menu.edit', 'افزودن آیتم منو'],
   ['PUT', /^\/menu\/order$/, 'menu.edit', 'جابه‌جایی ترتیب منو'],
   ['PATCH', /^\/menu\/[^/]+$/, 'menu.edit', 'ویرایش آیتم منو'],
@@ -96,7 +109,7 @@ const RULES = [
   ['*', /^\/inventory(\/|$)/, 'inventory.manage', 'تغییر انبار'],
   ['GET', /^\/accounting$/, 'accounting.view', null],
   ['POST', /^\/accounting\/reset$/, 'stats.reset', 'صفر کردن آمار فروش'],
-  ['GET', /^\/expenses(\/|$)/, 'expenses', null],
+  ['GET', /^\/expenses(\/|$)/, 'expenses.view', null],
   ['POST', /^\/expenses$/, 'expenses', 'ثبت هزینه'],
   ['POST', /^\/expenses\/purchase$/, 'expenses', 'ثبت خرید مواد اولیه'],
   ['PUT', /^\/expenses\/[^/]+\/photo$/, 'expenses', 'پیوست عکس هزینه'],
@@ -392,6 +405,8 @@ export function adminGuard({ loadDb, saveDb }) {
       return res.status(403).json({ error: 'دسترسی به این بخش را ندارید', code: 'ADMIN_FORBIDDEN' })
     }
     req.staff = staff
+    const requestedDepartment = req.headers['x-planb-department']
+    req.department = staffDepartment(staff) ?? (DEPARTMENTS.includes(requestedDepartment) ? requestedDepartment : null)
     // The session's use, for the owner's sessions view (online, last visit); written at most once a minute.
     if (noteSessionSeen(staff, req.headers['x-admin-token'])) saveDb(db)
     const label = rule?.[3]
