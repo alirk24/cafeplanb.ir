@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { createContext, useContext, useCallback, useEffect, useState, type FormEvent } from 'react'
 import {
   adminCreateStaff,
   adminFetchAudit,
@@ -7,6 +7,7 @@ import {
   type RoleOption,
   type StaffLogEntry,
   type StaffMember,
+  type StaffAccess,
   type StaffRole,
 } from '../api'
 import { useAdminAccess } from '../components/AdminAccess'
@@ -25,9 +26,12 @@ const PERMISSION_LABEL: Record<string, string> = {
   'inventory.view': 'دیدن انبار',
   'inventory.receive': 'ورود کالا',
   'inventory.manage': 'مدیریت انبار و دستور تهیه',
-  'accounting.view': 'حسابداری',
-  'expenses.view': 'دیدن هزینه‌ها و سود',
-  expenses: 'هزینه‌ها',
+  'accounting.view': 'حسابداری و تعداد سفارش',
+  'revenue.view': 'گزارش درآمد',
+  'profit.view': 'گزارش سود',
+  'history.view': 'نمودارهای تاریخی',
+  'expenses.view': 'دیدن هزینه‌ها',
+  expenses: 'ثبت و حذف هزینه‌ها',
   'stats.reset': 'صفر کردن آمار فروش',
   xp: 'امتیاز فعالیت‌ها',
   missions: 'ماموریت‌ها',
@@ -51,6 +55,7 @@ export default function AdminStaffPage() {
   const { staff: me } = useAdminAccess()
   const [tab, setTab] = useState<'staff' | 'sessions' | 'log'>('staff')
   const [people, setPeople] = useState<StaffMember[] | null>(null)
+  const [rules, setRules] = useState<Rules>({ configurable: [], requires: {} })
   const [roles, setRoles] = useState<RoleOption[]>([])
   const [log, setLog] = useState<StaffLogEntry[] | null>(null)
   const [error, setError] = useState('')
@@ -64,6 +69,7 @@ export default function AdminStaffPage() {
       const r = await adminFetchStaff()
       setPeople(r.staff)
       setRoles(r.roles)
+      setRules({ configurable: r.configurable, requires: r.requires })
       setError('')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'بارگذاری ناموفق بود')
@@ -106,6 +112,7 @@ export default function AdminStaffPage() {
   )
 
   return (
+    <AccessRules.Provider value={rules}>
     <div className="campaigns-page staff-page">
       <div className="cats admin-menu-cats" role="tablist">
         <button type="button" className={`cat-btn${tab === 'staff' ? ' active' : ''}`} onClick={() => setTab('staff')}>
@@ -196,6 +203,7 @@ export default function AdminStaffPage() {
                             ? `آخرین ورود: ${formatDate(person.lastLoginAt)}`
                             : 'هنوز وارد نشده'}
                     </p>
+                    {person.access && <p className="inventory-meta">{departmentNames[person.access.department]} · {ranges[person.access.days]}</p>}
                     {editing === person.id ? (
                       <EditStaffForm
                         person={person}
@@ -215,7 +223,7 @@ export default function AdminStaffPage() {
                           disabled={busy}
                           onClick={() => setEditing(person.id)}
                         >
-                          ویرایش / رمز
+                          ویرایش / دسترسی / رمز
                         </button>
                         {!isMe && (
                           <button
@@ -251,7 +259,54 @@ export default function AdminStaffPage() {
         </>
       )}
     </div>
+    </AccessRules.Provider>
   )
+}
+
+type Rules = { configurable: string[]; requires: Record<string,string> }
+const AccessRules = createContext<Rules>({ configurable: [], requires: {} })
+const ranges = { 1: 'فقط امروز', 7: '۷ روز اخیر', 30: '۳۰ روز اخیر', 0: 'کل تاریخچه' }
+const departmentNames = { bar: 'کافی‌شاپ و بار', kitchen: 'آشپزخانه و غذا', all: 'هر دو بخش' }
+
+function AccessFields({ access, update }: { access?: StaffAccess; update: (access: StaffAccess) => void }) {
+  const { configurable, requires } = useContext(AccessRules)
+  if (!access) return null
+  function toggle(permission: string, enabled: boolean, current: StaffAccess) {
+    const selected = new Set(current.permissions)
+    if (enabled) {
+      for (let p = permission; p; p = requires[p]) selected.add(p)
+    } else {
+      selected.delete(permission)
+      for (const p of configurable) if (requires[p] && !selected.has(requires[p])) selected.delete(p)
+    }
+    update({ ...current, permissions: [...selected] })
+  }
+  return <fieldset className="staff-access">
+    <legend>محدوده دسترسی</legend>
+    <label>بخش
+      <select className="skill-input" value={access.department}
+        onChange={e => update({ ...access, department: e.target.value as StaffAccess['department'] })}>
+        {Object.entries(departmentNames).map(([id,name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+    <label>بازه زمانی
+      <select className="skill-input" value={access.days}
+        onChange={e => update({ ...access, days: Number(e.target.value) as StaffAccess['days'] })}>
+        {([1,7,30,0] as const).map(n => <option key={n} value={n}>{ranges[n]}</option>)}
+      </select>
+    </label>
+    <small>روز از نیمه‌شب تهران آغاز می‌شود. سفارش‌های باز دیروز تا زمان تکمیل در صف می‌مانند.</small>
+    <div>{configurable.map(p => {
+      const locked = p === 'history.view' && access.days === 1
+      return <label key={p}>
+        <input type="checkbox" disabled={locked} checked={!locked && access.permissions.includes(p)}
+          onChange={e => toggle(p, e.target.checked, access)} />
+        {PERMISSION_LABEL[p]}
+      </label>
+    })}</div>
+    <small>دسترسی به سفارش‌ها شامل مبلغ هر فاکتور است. سود ماهانه فقط با کل تاریخچه و مجوز گزارش درآمد و سود نمایش داده می‌شود.</small>
+    {!access.permissions.length && <p className="error-text">حداقل یک دسترسی را انتخاب کنید</p>}
+  </fieldset>
 }
 
 function NewStaffForm({
@@ -262,17 +317,19 @@ function NewStaffForm({
 }: {
   roles: RoleOption[]
   busy: boolean
-  onSubmit: (input: { name: string; username: string; role: StaffRole; password: string }) => void
+  onSubmit: (input: { access?: StaffAccess; name: string; username: string; role: StaffRole; password: string }) => void
   onCancel: () => void
 }) {
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [role, setRole] = useState<StaffRole>('barista')
+  const [custom, setCustom] = useState<StaffAccess>()
+  const access = custom ?? roles.find(r => r.id === role)?.access ?? undefined
   const [password, setPassword] = useState('')
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    onSubmit({ name: name.trim(), username: username.trim().toLowerCase(), role, password })
+    onSubmit({ access, name: name.trim(), username: username.trim().toLowerCase(), role, password })
   }
 
   return (
@@ -295,7 +352,8 @@ function NewStaffForm({
           required
         />
       </label>
-      <RoleSelect roles={roles} value={role} onChange={setRole} />
+      <RoleSelect roles={roles} value={role} onChange={r => { setRole(r); setCustom(undefined) }} />
+      <AccessFields access={access} update={setCustom} />
       <label>
         <span>رمز (حداقل ۸ حرف)</span>
         <input
@@ -333,18 +391,21 @@ function EditStaffForm({
   roles: RoleOption[]
   isMe: boolean
   busy: boolean
-  onSubmit: (patch: Partial<{ name: string; role: StaffRole; password: string }>) => void
+  onSubmit: (patch: Partial<{ name: string; role: StaffRole; password: string; access: StaffAccess }>) => void
   onCancel: () => void
 }) {
   const [name, setName] = useState(person.name)
   const [role, setRole] = useState<StaffRole>(person.role)
+  const [custom, setCustom] = useState<StaffAccess>()
+  const access = custom ?? (role === person.role ? person.access : roles.find(r => r.id === role)?.access) ?? undefined
   const [password, setPassword] = useState('')
 
   function submit(e: FormEvent) {
     e.preventDefault()
-    const patch: Partial<{ name: string; role: StaffRole; password: string }> = {}
+    const patch: Partial<{ name: string; role: StaffRole; password: string; access: StaffAccess }> = {}
     if (name.trim() !== person.name) patch.name = name.trim()
     if (role !== person.role) patch.role = role
+    if (access && (custom || role !== person.role)) patch.access = access
     if (password) patch.password = password
     onSubmit(patch)
   }
@@ -355,7 +416,8 @@ function EditStaffForm({
         <span>نام</span>
         <input className="skill-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
       </label>
-      <RoleSelect roles={roles} value={role} onChange={setRole} />
+      <RoleSelect roles={roles} value={role} onChange={r => { setRole(r); setCustom(undefined) }} />
+      <AccessFields access={access} update={setCustom} />
       <label>
         <span>{person.loginEnabled ? 'رمز جدید (اختیاری)' : 'رمز ورود (لازم برای ورود)'}</span>
         <input

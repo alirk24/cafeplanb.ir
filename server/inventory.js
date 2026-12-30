@@ -446,22 +446,27 @@ export function orderCost(db, order) {
 }
 
 /** Same recognition and costing as monthlyProfit, one row per Tehran calendar day. */
-export function dailyAccounting(db, now = new Date()) {
+const tehranHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', hourCycle: 'h23' })
+
+export function dailyAccounting(db, now = new Date(), hourly = false) {
   const today = iranDayKey(now)
   const days = new Map()
   let first = today
-  function day(date) {
-    if (!days.has(date)) days.set(date, {
+  function day(date, hour) {
+    const key = hour ?? date
+    if (!days.has(key)) days.set(key, {
+      ...(hour !== undefined ? { hour } : {}),
       date, orders: 0, cancelled: 0, revenue: 0, cost: 0, expenses: 0,
       profit: 0, estimated: false, incomplete: false,
     })
     if (date < first) first = date
-    return days.get(date)
+    return days.get(key)
   }
   for (const order of db.orders || []) {
     const date = iranDayKey(order.createdAt)
     if (!date || date > today) continue
-    const row = day(date)
+    if (hourly && date !== today) continue
+    const row = day(date, hourly ? Number(tehranHour.format(new Date(order.createdAt))) : undefined)
     if (order.status === 'cancelled') {
       row.cancelled++
       continue
@@ -476,9 +481,15 @@ export function dailyAccounting(db, now = new Date()) {
   for (const expense of db.expenses || []) {
     const date = iranDayKey(expense.createdAt)
     if (!date || date > today) continue
-    const row = day(date)
+    if (hourly && date !== today) continue
+    const row = day(date, hourly ? Number(tehranHour.format(new Date(expense.createdAt))) : undefined)
     if (expense.kind !== 'stock') row.expenses += expense.amount || 0
   }
+  if (hourly) return Array.from({ length: 24 }, (_, hour) => {
+    const row = day(today, hour)
+    row.profit = row.revenue - row.cost - row.expenses
+    return row
+  })
   // Increment the ISO calendar keys in UTC so host time zone changes cannot skip a day.
   const series = []
   for (let time = Date.parse(first); time <= Date.parse(today); time += 86400000) {

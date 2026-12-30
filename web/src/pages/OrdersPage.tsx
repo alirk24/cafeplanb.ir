@@ -100,10 +100,11 @@ function Invoice({ order, photos }: { order: Order; photos: Record<string, strin
 }
 
 export default function OrdersPage() {
-  const { can } = useAdminAccess()
+  const { can, staff } = useAdminAccess()
+  const limit = staff?.access?.days
   const editable = can('orders.edit')
   const [feedback, setFeedback] = useState(false)
-  const [dateFilter, setDateFilter] = useState('today')
+  const [dateFilter, setDateFilter] = useState(limit === 1 ? '' : 'today')
   const [specificDate, setSpecificDate] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentFilter>('')
   const day = dateFilter === 'specific'
@@ -401,12 +402,14 @@ export default function OrdersPage() {
                   <div>
                     <label htmlFor="orders-day">روز سفارش</label>
                     <select id="orders-day" value={dateFilter} onChange={(event) => setDateFilter(event.target.value)}>
+                      {limit === 1 ? <option value="">امروز و سفارش‌های باز دیروز</option> : <>
                       <option value="today">امروز</option>
                       <option value="yesterday">دیروز</option>
                       <option value="last-7">۷ روز اخیر</option>
-                      <option value="last-30">۳۰ روز اخیر</option>
-                      <option value="">همه روزها</option>
+                      {limit !== 7 && <option value="last-30">۳۰ روز اخیر</option>}
+                      {!limit && <option value="">همه روزها</option>}
                       <option value="specific">تاریخ مشخص</option>
+                      </>}
                     </select>
                   </div>
                   <div>

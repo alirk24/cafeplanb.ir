@@ -4,6 +4,9 @@ export const DEPARTMENTS = ['bar', 'kitchen']
 export const departmentOf = (record) => record.department ?? 'bar'
 
 export function staffDepartment(staff) {
+  if (staff?.role === 'owner') return null
+  if (staff?.access?.department === 'all') return null
+  if (DEPARTMENTS.includes(staff?.access?.department)) return staff.access.department
   if (['manager', 'barista', 'storekeeper', 'accountant'].includes(staff?.role)) return 'bar'
   if (staff?.role === 'cook' || staff?.role === 'food_manager') return 'kitchen'
   return null

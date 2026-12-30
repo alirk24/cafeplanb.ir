@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useAdminAccess } from '../components/AdminAccess'
 import type { DayStat } from '../types'
 import { formatPrice } from '../utils'
 
@@ -13,14 +14,16 @@ const charts = [
   { key: 'orders', label: 'تعداد سفارش روزانه', color: 'var(--navy)' },
 ] as const
 
+const hourLabel = (hour: number) => hour.toLocaleString('fa-IR', { minimumIntegerDigits: 2 }) + ':۰۰'
+
 function Details({ row }: { row: DayStat }) {
   return (
     <div className="day-details" dir="rtl">
-      <strong>{calendar.format(Date.parse(row.date))}</strong>
-      <div>درآمد {formatPrice(row.revenue)}</div>
-      <div>مواد اولیه {formatPrice(row.cost)}</div>
-      <div>سایر هزینه‌ها {formatPrice(row.expenses)}</div>
-      <strong>سود {formatPrice(row.profit)}</strong>
+      <strong>{calendar.format(Date.parse(row.date))} {row.hour !== undefined && hourLabel(row.hour)}</strong>
+      {row.revenue !== undefined && <div>درآمد {formatPrice(row.revenue)}</div>}
+      {row.cost !== undefined && <div>مواد اولیه {formatPrice(row.cost)}</div>}
+      {row.expenses !== undefined && <div>سایر هزینه‌ها {formatPrice(row.expenses)}</div>}
+      {row.profit !== undefined && <strong>سود {formatPrice(row.profit)}</strong>}
       <div>{row.orders.toLocaleString('fa-IR')} سفارش</div>
       {row.incomplete ? <small>اطلاعات بهای مواد ناقص است</small> :
         row.estimated && <small>بهای مواد برآوردی است</small>}
@@ -28,10 +31,11 @@ function Details({ row }: { row: DayStat }) {
   )
 }
 
-export default function DailyCharts({ series }: { series: DayStat[] }) {
+export default function DailyCharts({ series, hourly }: { series: DayStat[]; hourly: boolean }) {
+  const limit = useAdminAccess().staff?.access?.days
   const [days, setDays] = useState(0)
   const rows = (days ? series.slice(-days) : series).map(row => ({
-    ...row, label: calendar.format(Date.parse(row.date)),
+    ...row, label: row.hour === undefined ? calendar.format(Date.parse(row.date)) : hourLabel(row.hour),
   }))
   if (!rows.length) return null
   const incomplete = rows.some(row => row.incomplete)
@@ -39,23 +43,23 @@ export default function DailyCharts({ series }: { series: DayStat[] }) {
   return (
     <section className="daily-charts" aria-label="نمودارهای حسابداری">
       <div className="daily-range">
-        <div role="group" aria-label="بازه نمودارها">
-          {([0, 30, 7] as const).map(n => (
+        {hourly ? <strong>امروز به تفکیک ساعت</strong> : <div role="group" aria-label="بازه نمودارها">
+          {([0, 30, 7] as const).filter(n => !limit || n < limit).map(n => (
             <button key={n} type="button" className={'btn btn-sm ' + (days === n ? 'btn-primary' : 'btn-ghost')}
               aria-pressed={days === n} onClick={() => setDays(n)}>
-              {n ? n.toLocaleString('fa-IR') + ' روز اخیر' : 'کل تاریخچه'}
+              {n ? n.toLocaleString('fa-IR') + ' روز اخیر' : limit ? limit.toLocaleString('fa-IR') + ' روز اخیر' : 'کل تاریخچه'}
             </button>
           ))}
-        </div>
-        <span className="muted-line">{rows[0].label} تا {rows[rows.length - 1].label}</span>
+        </div>}
+        <span className="muted-line">{hourly ? calendar.format(Date.parse(rows[0].date)) : rows[0].label + ' تا ' + rows[rows.length - 1].label}</span>
       </div>
-      {charts.map(({ key, label, color }) => {
+      {charts.filter(chart => rows[0][chart.key] !== undefined).map(({ key, label, color }) => {
         const total = rows.reduce((sum, row) => sum + row[key], 0)
         return (
           <div key={key} className="chart-block">
-            <h3>{label}<span>{key === 'orders' ? total.toLocaleString('fa-IR') + ' سفارش' : formatPrice(total)}</span></h3>
+            <h3>{hourly ? label.replace('روزانه', 'ساعتی') : label}<span>{key === 'orders' ? total.toLocaleString('fa-IR') + ' سفارش' : formatPrice(total)}</span></h3>
             {key === 'profit' && <div className="muted-line day-note">
-              درآمد منهای بهای مواد مصرفی و سایر هزینه‌های ثبت‌شده در همان روز
+              درآمد منهای بهای مواد مصرفی و سایر هزینه‌های ثبت‌شده در همان {hourly ? 'ساعت' : 'روز'}
               {incomplete ? <div>بهای مواد بعضی سفارش‌ها ناقص است و سود ممکن است بیشتر از مقدار واقعی باشد.</div> :
                 estimated && <div>بهای مواد بعضی سفارش‌ها برآوردی است.</div>}
             </div>}

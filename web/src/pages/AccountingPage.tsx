@@ -80,14 +80,19 @@ export default function AccountingPage() {
       )}
 
       <div className="stats-row">
-        <div className="stat accent">
+        {data.today.revenue !== undefined && <div className="stat accent">
           <p className="label">دخل امروز</p>
           <p className="value">{formatPrice(data.today.revenue)}</p>
-        </div>
-        <div className="stat">
+        </div>}
+        {data.today.profit !== undefined && <div className="stat">
           <p className="label">{data.today.incomplete || data.today.estimated ? 'سود برآوردی امروز' : 'سود امروز'}</p>
           <p className="value">{formatPrice(data.today.profit)}</p>
-        </div>
+        </div>}
+        {data.hourly && <>
+          {data.today.cost !== undefined && <div className="stat"><p className="label">مواد مصرفی امروز</p><p className="value">{formatPrice(data.today.cost)}</p></div>}
+          {data.today.expenses !== undefined && <div className="stat"><p className="label">سایر هزینه‌های امروز</p><p className="value">{formatPrice(data.today.expenses)}</p></div>}
+          <div className="stat"><p className="label">سفارش‌های امروز</p><p className="value">{data.today.orders.toLocaleString('fa-IR')}</p></div>
+        </>}
         {/* The payroll only for roles that see salaries (owner, accountant); the server sends none otherwise. */}
         {data.showSalaries !== false && (
           <div className="stat">
@@ -97,7 +102,7 @@ export default function AccountingPage() {
         )}
       </div>
 
-      <DailyCharts series={data.series} />
+      <DailyCharts series={data.series} hourly={data.hourly} />
 
       {data.showSalaries !== false && (
       <div className="chart-block">
@@ -151,7 +156,7 @@ export default function AccountingPage() {
               <span>
                 {item.name} · {item.qty} عدد
               </span>
-              <strong>{formatPrice(item.revenue)}</strong>
+              {item.revenue !== undefined && <strong>{formatPrice(item.revenue)}</strong>}
             </div>
           ))}
         </div>

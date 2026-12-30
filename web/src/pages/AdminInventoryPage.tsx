@@ -337,6 +337,7 @@ function IngredientForm({
   const [unit, setUnit] = useState<InventoryUnit>(initial?.unit || 'g')
   const [lowAt, setLowAt] = useState(String(initial?.lowAt ?? ''))
   const [stock, setStock] = useState('')
+  const canBuy = useAdminAccess().can('expenses')
   const [paid, setPaid] = useState('')
   // The cost is shown and asked for a kilo, a litre or a piece (costs.ts); the server keeps one gram's.
   const costBefore = typeof initial?.unitCost === 'number' ? String(Math.round(initial.unitCost * PRICED_PER[initial.unit])) : ''
@@ -383,7 +384,7 @@ function IngredientForm({
           />
         </label>
       )}
-      {withStock && (
+      {withStock && canBuy && (
         <label>
           <span>مبلغ خرید این موجودی (تومان، اختیاری)</span>
           <input className="skill-input" inputMode="numeric" dir="ltr" value={paid} onChange={latinInput((v) => setPaid(v.replace(/[^0-9]/g, '')))} placeholder="0" />
@@ -441,6 +442,7 @@ function StockForm({
 }) {
   const [amount, setAmount] = useState(mode === 'count' ? String(Math.max(0, ingredient.stock)) : '')
   const [note, setNote] = useState('')
+  const canBuy = useAdminAccess().can('expenses')
   const [paid, setPaid] = useState('')
   const unit = UNIT_LABEL[ingredient.unit]
   // A purchase: what came in and what was paid for it. The cost it gives, and the average it moves to.
@@ -474,7 +476,7 @@ function StockForm({
           required
         />
       </label>
-      {mode === 'add' && !(Number(amount) < 0) && (
+      {canBuy && mode === 'add' && !(Number(amount) < 0) && (
         <label>
           <span>مبلغ پرداختی برای این مقدار (تومان، اختیاری)</span>
           <input className="skill-input" inputMode="numeric" dir="ltr" value={paid} onChange={latinInput((v) => setPaid(v.replace(/[^0-9]/g, '')))} placeholder="0" />

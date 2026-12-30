@@ -53,7 +53,9 @@ type Tab = 'expenses' | 'purchase' | 'items' | 'months'
  *  - سود ماهانه: sales less the cost of what was sold less the other expenses, month by month, as a chart.
  */
 export default function AdminExpensesPage() {
-  const canWrite = useAdminAccess().can('expenses')
+  const { can, staff } = useAdminAccess()
+  const canWrite = can('expenses')
+  const monthly = !staff?.access?.days && can('history.view') && can('profit.view') && can('revenue.view')
   const [tab, setTab] = useState<Tab>('expenses')
   const [profit, setProfit] = useState<ProfitView | null>(null)
   const [expenses, setExpenses] = useState<Expense[] | null>(null)
@@ -151,22 +153,22 @@ export default function AdminExpensesPage() {
   return (
     <div className="campaigns-page expenses-page">
       <div className="inventory-summary expenses-summary">
-        <div>
+        {monthly && <div>
           <strong>{currentMonth ? formatPrice(currentMonth.expenses + currentMonth.purchases) : '…'}</strong>
           <span>هزینه‌های این ماه</span>
-        </div>
+        </div>}
         <div>
           <strong>{formatPrice(allExpenses)}</strong>
-          <span>جمع همهٔ هزینه‌ها</span>
+          <span>{staff?.access?.days ? 'هزینه‌های بازه مجاز' : 'جمع همهٔ هزینه‌ها'}</span>
         </div>
         <div>
           <strong>{(expenses?.length ?? 0).toLocaleString('fa-IR')}</strong>
           <span>تعداد هزینه‌ها</span>
         </div>
-        <div className={thisMonthProfit !== null && thisMonthProfit < 0 ? 'warn' : ''}>
+        {monthly && <div className={thisMonthProfit !== null && thisMonthProfit < 0 ? 'warn' : ''}>
           <strong>{thisMonthProfit === null ? '…' : <Money value={thisMonthProfit} />}</strong>
           <span>سود برآوردی این ماه</span>
-        </div>
+        </div>}
       </div>
 
       <div className="cats admin-menu-cats" role="tablist">
@@ -177,7 +179,7 @@ export default function AdminExpensesPage() {
             ['items', 'سود هر آیتم'],
             ['months', 'سود ماهانه'],
           ] as [Tab, string][]
-        ).filter(([key]) => key !== 'purchase' || canWrite).map(([key, label]) => (
+        ).filter(([key]) => (key !== 'purchase' || canWrite) && (key !== 'months' || monthly) && (key !== 'items' || can('profit.view'))).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className={`cat-btn${tab === key ? ' active' : ''}`} onClick={() => setTab(key)}>
             {label}
           </button>

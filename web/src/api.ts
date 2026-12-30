@@ -1481,7 +1481,9 @@ export function reviewMyOrder(id: string, payload: { rating: number; review?: st
 
 export type StaffRole = 'owner' | 'manager' | 'barista' | 'storekeeper' | 'community' | 'accountant' | 'food_manager' | 'cook'
 
+export type StaffAccess = { department: Department | 'all'; days: 0 | 1 | 7 | 30; permissions: string[] }
 export type StaffMember = {
+  access: StaffAccess | null
   id: string
   username: string
   name: string
@@ -1513,13 +1515,13 @@ export function adminLogout() {
   return request<{ ok: boolean }>('/api/admin/logout', { method: 'POST', headers: adminHeaders() })
 }
 
-export type RoleOption = { id: StaffRole; label: string; permissions: string[] }
+export type RoleOption = { access: StaffAccess | null; id: StaffRole; label: string; permissions: string[] }
 
 export function adminFetchStaff() {
-  return request<{ staff: StaffMember[]; roles: RoleOption[] }>('/api/admin/staff', { headers: adminHeaders() })
+  return request<{ staff: StaffMember[]; roles: RoleOption[]; configurable: string[]; requires: Record<string,string> }>('/api/admin/staff', { headers: adminHeaders() })
 }
 
-export function adminCreateStaff(input: { name: string; username: string; role: StaffRole; password: string }) {
+export function adminCreateStaff(input: { access?: StaffAccess; name: string; username: string; role: StaffRole; password: string }) {
   return request<{ staff: StaffMember }>('/api/admin/staff', {
     method: 'POST',
     headers: adminHeaders(),
@@ -1529,7 +1531,7 @@ export function adminCreateStaff(input: { name: string; username: string; role: 
 
 export function adminUpdateStaff(
   id: string,
-  patch: Partial<{ name: string; role: StaffRole; active: boolean; password: string }>,
+  patch: Partial<{ access: StaffAccess; name: string; role: StaffRole; active: boolean; password: string }>,
 ) {
   return request<{ staff: StaffMember }>(`/api/admin/staff/${id}`, {
     method: 'PATCH',

@@ -35,6 +35,7 @@ import { REPORT_REASONS, blockBetween, blockedByMe, hiddenFrom } from './safety.
 import {
   MIN_PASSWORD,
   ROLES,
+  permissionsFor,
   adminGuard,
   can,
   closeSession,
@@ -51,6 +52,7 @@ import {
   staffByToken,
   staffPasswordMatch,
 } from './staff.js'
+import { accessSettings, configurable, requires, validAccess, writableOrder } from './staffAccess.js'
 import { latinKeys, persianSpellings } from './latinKeys.js'
 import {
   MAX_PER_ITEM,
@@ -2544,8 +2546,9 @@ function findUsableCampaign(db, rawCode, exceptOrderId = null) {
 }
 
 /** A campaign as the staff see it, with how many orders have used it. */
-function campaignForStaff(db, campaign) {
-  return { ...campaign, usedCount: campaignUses(db, campaign.id) }
+function campaignForStaff(db, campaign, req) {
+  const orders = departmentOrders(db.orders, req.department).filter(o => req.window.includes(o.createdAt))
+  return { ...campaign, usedCount: campaignUses({ orders }, campaign.id) }
 }
 
 /** A campaign's fields from a staff form, checked; or the reason they are not acceptable. */
@@ -2642,7 +2645,7 @@ app.delete('/api/admin/users/:id/club', requireAdmin, async (req, res) => {
 app.get('/api/admin/campaigns', requireAdmin, (req, res) => {
   const db = loadDb()
   const campaigns = (db.campaigns || [])
-    .map((c) => campaignForStaff(db, c))
+    .map((c) => campaignForStaff(db, c, req))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
   const page = requestedPage(req, campaigns)
   res.json({ campaigns: page ? page.items : campaigns, hasMore: page ? page.hasMore : false })
@@ -2657,7 +2660,7 @@ app.post('/api/admin/campaigns', requireAdmin, async (req, res) => {
   if (!Array.isArray(db.campaigns)) db.campaigns = []
   db.campaigns.unshift(campaign)
   if (!(await stored(res, db))) return
-  res.status(201).json({ campaign: campaignForStaff(db, campaign) })
+  res.status(201).json({ campaign: campaignForStaff(db, campaign, req) })
 })
 
 app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
@@ -2668,7 +2671,7 @@ app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
   if (input.error) return res.status(400).json({ error: input.error })
   Object.assign(campaign, input.fields, { updatedAt: new Date().toISOString() })
   if (!(await stored(res, db))) return
-  res.json({ campaign: campaignForStaff(db, campaign) })
+  res.json({ campaign: campaignForStaff(db, campaign, req) })
 })
 
 // —— The menu, edited by the staff ——
@@ -3064,7 +3067,7 @@ app.post('/api/orders', async (req, res) => {
 
 function announceNewOrder(db, order, submittedBy) {
   notifyStaff((staff) => {
-    if (staff.id === submittedBy) return null
+    if (staff.id === submittedBy || staff.active === false) return null
     const ticket = departmentOrder(order, staffDepartment(staff))
     if (!ticket) return null
     return {
@@ -3294,11 +3297,12 @@ app.post('/api/guest/orders/:id/review', async (req, res) => {
 
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
   const db = loadDb()
-  const { orders: matches, counts } = filterOrders(db, departmentOrders(db.orders, req.department), req.query)
+  const visible = departmentOrders(db.orders, req.department).filter(req.window.order)
+  const { orders: matches, counts } = filterOrders(db, visible, req.query, req.window.now)
   const page = requestedPage(req, matches)
   res.json({
     counts,
-    orders: (page ? page.items : matches).map((o) => ({ ...staffOrder(o), customerName: customerNameOf(db, o) })),
+    orders: (page ? page.items : matches).map((o) => ({ ...staffOrderFor(o, req), customerName: customerNameOf(db, o) })),
     hasMore: page ? page.hasMore : false,
   })
 })
@@ -3352,7 +3356,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
   db.orders.unshift(order)
   if (!(await stored(res, db))) return
   announceNewOrder(db, order, req.staff.id)
-  res.status(201).json({ order: staffOrder(order) })
+  res.status(201).json({ order: staffOrderFor(order, req) })
 })
 
 /**
@@ -3374,6 +3378,7 @@ function customerNameOf(db, o) {
 app.get('/api/admin/feedback', requireAdmin, (req, res) => {
   const db = loadDb()
   const rated = departmentOrders(db.orders || [], req.department)
+    .filter(o => req.window.includes(o.createdAt))
     .filter((o) => Number.isInteger(o.rating) && o.rating >= 1 && o.rating <= 5)
     .sort((a, b) => String(b.reviewedAt || b.updatedAt).localeCompare(String(a.reviewedAt || a.updatedAt)))
   const byStars = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
@@ -3407,9 +3412,18 @@ app.get('/api/admin/feedback', requireAdmin, (req, res) => {
   })
 })
 
-function staffOrderFor(order, department) {
-  const view = departmentOrder(order, department)
-  return view && staffOrder(view)
+function staffOrderFor(order, req) {
+  const view = departmentOrder(order, req.department)
+  if (!view) return null
+  const result = staffOrder(view)
+  // Pricing a ticket requires its sale total, but not the underlying recipe costs.
+  if (!can(req.staff, 'profit.view')) {
+    delete result.cost
+    delete result.costIncomplete
+    if (result.tickets) result.tickets = Object.fromEntries(
+      Object.entries(result.tickets).map(([key, ticket]) => [key, { status: ticket.status }]))
+  }
+  return result
 }
 
 function updateTicketStatus(db, order, departments, selected, status) {
@@ -3436,7 +3450,7 @@ function updateTicketStatus(db, order, departments, selected, status) {
 app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  const current = order && departmentOrder(order, req.department)
+  const current = writableOrder(req, order)
   if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { status } = req.body || {}
@@ -3464,14 +3478,14 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   if (order.status === 'done' && previous !== 'done') order.deliveredAt = order.updatedAt
   else if (order.status !== 'done') delete order.deliveredAt
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrderFor(order, req.department) })
+  res.json({ order: staffOrderFor(order, req) })
 })
 
 /** The staff add or change their own note on an order, separate from the customer's note. */
 app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  const current = order && departmentOrder(order, req.department)
+  const current = writableOrder(req, order)
   if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { note } = req.body || {}
@@ -3481,14 +3495,14 @@ app.patch('/api/admin/orders/:id/note', requireAdmin, async (req, res) => {
   order.editedAt = new Date().toISOString()
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrderFor(order, req.department) })
+  res.json({ order: staffOrderFor(order, req) })
 })
 
 /** The staff change how an order was paid: pos (default), cash (????), or card (???? ?? ????). */
 app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  if (!order || !departmentOrder(order, req.department)) return res.status(404).json({ error: 'سفارش پیدا نشد' })
+  if (!writableOrder(req, order)) return res.status(404).json({ error: 'سفارش پیدا نشد' })
 
   const { paymentType } = req.body || {}
   if (!PAYMENT_TYPES.includes(paymentType)) {
@@ -3498,7 +3512,7 @@ app.patch('/api/admin/orders/:id/payment', requireAdmin, async (req, res) => {
   if (order.paymentTypeDefaulted) order.paymentTypeDefaulted = false
   order.updatedAt = new Date().toISOString()
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrderFor(order, req.department) })
+  res.json({ order: staffOrderFor(order, req) })
 })
 
 /** The states in which the staff may still change an order's items and discount (product owner, 2026-11-24). */
@@ -3511,7 +3525,7 @@ const STAFF_EDITABLE = ['new', 'preparing']
 app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   const db = loadDb()
   const order = db.orders.find((o) => o.id === req.params.id)
-  const current = order && departmentOrder(order, req.department)
+  const current = writableOrder(req, order)
   if (!current) return res.status(404).json({ error: 'سفارش پیدا نشد' })
   if (current.splitTicket || (orderDepartments(order).length > 1 && order.status !== 'new')) {
     return res.status(409).json({ error: 'ویرایش سفارش مشترک فقط پیش از شروع آماده‌سازی از نمای همه بخش‌ها انجام می‌شود' })
@@ -3548,7 +3562,7 @@ app.put('/api/admin/orders/:id/contents', requireAdmin, async (req, res) => {
   order.editedAt = order.updatedAt
   order.editedBy = 'staff'
   if (!(await stored(res, db))) return
-  res.json({ order: staffOrderFor(order, req.department) })
+  res.json({ order: staffOrderFor(order, req) })
 })
 
 // ---------- The store (انبار): ingredients, recipes, stock moves ----------
@@ -3562,7 +3576,8 @@ function paidInput(raw) {
 }
 
 /** The whole store for the panel: ingredients, each menu item's recipe and servings left, recent moves. */
-function inventoryView(db, department) {
+function inventoryView(db, req) {
+  const department = req.department
   const held = reservedStock(db)
   const available = availableStock(db)
   const ingredients = (db.ingredients || []).filter((item) => inDepartment(item, department))
@@ -3575,12 +3590,22 @@ function inventoryView(db, department) {
     lines: recipeOf(db, m.id)?.lines || [],
     servings: servingsLeft(db, m.id, available),
   }))
-  const moves = (db.stockMoves || []).filter((move) => inDepartment(move, department)).slice(0, 150)
+  const moves = (db.stockMoves || []).filter((move) => inDepartment(move, department) && req.window.includes(move.at)).slice(0, 150)
+  if (!can(req.staff, 'expenses.view')) {
+    for (const ingredient of ingredients) delete ingredient.unitCost
+    for (const [i, move] of moves.entries()) {
+      const copy = { ...move }
+      delete copy.paid
+      delete copy.unitCost
+      delete copy.unitCostBefore
+      moves[i] = copy
+    }
+  }
   return { units: UNITS, ingredients, items, moves, maxPerItem: MAX_PER_ITEM }
 }
 
 app.get('/api/admin/inventory', requireAdmin, (req, res) => {
-  res.json(inventoryView(loadDb(), req.department))
+  res.json(inventoryView(loadDb(), req))
 })
 
 app.post('/api/admin/inventory/ingredients', requireAdmin, async (req, res) => {
@@ -3595,13 +3620,14 @@ app.post('/api/admin/inventory/ingredients', requireAdmin, async (req, res) => {
   if (!Number.isFinite(stock) || stock < 0) return res.status(400).json({ error: 'موجودی معتبر نیست' })
   const paid = paidInput(req.body?.paid)
   if (paid.error) return res.status(400).json({ error: paid.error })
+  if (paid.value && !can(req.staff, 'expenses')) return res.status(403).json({ error: 'مجوز ثبت هزینه لازم است' })
   if (paid.value && !(stock > 0)) return res.status(400).json({ error: 'برای ثبت مبلغ خرید، موجودی را هم بنویسید' })
   const now = new Date().toISOString()
   const ingredient = { id: `ing-${randomUUID().slice(0, 8)}`, ...input.value, department, stock: 0, createdAt: now, updatedAt: now }
   db.ingredients = [...(db.ingredients || []), ingredient]
   if (stock > 0) receiveStock(db, ingredient, stock, { paid: paid.value, note: 'موجودی اول', by: req.staff?.name || '' })
   if (!(await stored(res, db))) return
-  res.status(201).json(inventoryView(db, req.department))
+  res.status(201).json(inventoryView(db, req))
 })
 
 app.patch('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res) => {
@@ -3612,7 +3638,7 @@ app.patch('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res)
   if (input.error) return res.status(400).json({ error: input.error })
   Object.assign(ingredient, input.value, { updatedAt: new Date().toISOString() })
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db, req.department))
+  res.json(inventoryView(db, req))
 })
 
 // A stock change: `add` what came in (or, negative, what was thrown away), or `count` what is actually on the
@@ -3639,12 +3665,13 @@ app.post('/api/admin/inventory/ingredients/:id/stock', requireAdmin, async (req,
     // recorded as an expense by itself (inventory.js).
     const paid = paidInput(req.body?.paid)
     if (paid.error) return res.status(400).json({ error: paid.error })
+    if (paid.value && !can(req.staff, 'expenses')) return res.status(403).json({ error: 'مجوز ثبت هزینه لازم است' })
     if (paid.value && amount < 0) return res.status(400).json({ error: 'مبلغ خرید فقط برای ورود کالا است' })
     if (amount > 0) receiveStock(db, ingredient, amount, { paid: paid.value, note, by: req.staff?.name || '' })
     else moveStock(db, ingredient, amount, 'wasted', { note })
   }
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db, req.department))
+  res.json(inventoryView(db, req))
 })
 
 // Removing an ingredient also takes it out of every recipe; its past moves stay in the log under its name.
@@ -3656,7 +3683,7 @@ app.delete('/api/admin/inventory/ingredients/:id', requireAdmin, async (req, res
   db.ingredients = db.ingredients.filter((i) => i.id !== req.params.id)
   for (const recipe of db.recipes || []) recipe.lines = recipe.lines.filter((l) => l.ingredientId !== req.params.id)
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db, req.department))
+  res.json(inventoryView(db, req))
 })
 
 // A menu item's recipe: the ingredients one serving takes. An empty list removes it (the item then takes nothing
@@ -3680,22 +3707,33 @@ app.put('/api/admin/inventory/recipes/:menuId', requireAdmin, async (req, res) =
   db.recipes = (db.recipes || []).filter((r) => r.id !== menuId)
   if (lines.length) db.recipes.push({ id: menuId, lines, updatedAt: new Date().toISOString() })
   if (!(await stored(res, db))) return
-  res.json(inventoryView(db, req.department))
+  res.json(inventoryView(db, req))
 })
 
-function accountingData(data, department) {
+function accountingData(data, req, onlyToday = false) {
+  const department = req.department
+  const visible = row => onlyToday ? iranDayKey(row.createdAt) === req.window.today : req.window.includes(row.createdAt)
   return {
     ...data,
-    orders: departmentOrders(data.orders, department),
+    orders: departmentOrders(data.orders, department).filter(visible),
     menu: data.menu.filter(item => inDepartment(item, department)),
     ingredients: (data.ingredients || []).filter(item => inDepartment(item, department)),
-    expenses: (data.expenses || []).filter(item => inDepartment(item, department)),
+    expenses: (data.expenses || []).filter(item => inDepartment(item, department) && visible(item)),
   }
 }
 
 app.get('/api/admin/accounting', requireAdmin, (req, res) => {
-  const db = accountingData(loadDb(), req.department)
-  const series = dailyAccounting(db)
+  const hourly = !can(req.staff, 'history.view')
+  const db = accountingData(loadDb(), req, hourly)
+  const series = dailyAccounting(db, req.window.now)
+  const revenue = can(req.staff, 'revenue.view')
+  const profit = can(req.staff, 'profit.view')
+  const financialView = row => ({
+    date: row.date, hour: row.hour, orders: row.orders, cancelled: row.cancelled,
+    ...(revenue ? { revenue: row.revenue } : {}),
+    ...(profit ? { profit: row.profit, estimated: row.estimated, incomplete: row.incomplete } : {}),
+    ...(profit && can(req.staff, 'expenses.view') ? { cost: row.cost, expenses: row.expenses } : {}),
+  })
   const today = series.at(-1)
   const todayKey = today.date
 
@@ -3735,9 +3773,10 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
   const totalSalaries = salaries.reduce((sum, s) => sum + (s.salary || 0), 0)
 
   res.json({
-    today: { ...today, active: activeToday },
-    series,
-    topItems,
+    today: { ...financialView(today), active: activeToday },
+    series: (hourly ? dailyAccounting(db, req.window.now, true) : series).map(financialView),
+    hourly,
+    topItems: revenue ? topItems : topItems.map(({ name, qty }) => ({ name, qty })),
     totalOrders: validOrders.length,
     seatCount: db.seatCount,
     salaries,
@@ -3942,7 +3981,7 @@ const expenseView = (e) => ({ ...e, photo: Boolean(e.photo) })
 
 app.get('/api/admin/expenses', requireAdmin, (req, res) => {
   const db = loadDb()
-  const expenses = (db.expenses || []).filter((expense) => inDepartment(expense, req.department))
+  const expenses = (db.expenses || []).filter((expense) => inDepartment(expense, req.department) && req.window.includes(expense.createdAt))
   res.json({ expenses: expenses.map(expenseView), total: expenses.reduce((sum, e) => sum + (e.amount || 0), 0) })
 })
 
@@ -3981,8 +4020,11 @@ const costView = (i) => ({ id: i.id, name: i.name, unit: i.unit, stock: i.stock,
 // What the café earns (product owner, 2026-11-29): each menu item's cost and profit at today's ingredient costs,
 // the profit month by month, and the ingredients with their costs (inventory.js).
 app.get('/api/admin/expenses/profit', requireAdmin, (req, res) => {
-  const db = accountingData(loadDb(), req.department)
-  res.json({ months: monthlyProfit(db, 12), items: itemProfits(db), ingredients: (db.ingredients || []).map(costView) })
+  const db = accountingData(loadDb(), req)
+  const profit = can(req.staff, 'profit.view')
+  const monthly = profit && !req.window.days && can(req.staff, 'history.view') && can(req.staff, 'revenue.view')
+  res.json({ months: monthly ? monthlyProfit(db, 12) : [], items: profit ? itemProfits(db) : [],
+    ingredients: can(req.staff, 'expenses') ? db.ingredients.map(costView) : [] })
 })
 
 // An expense's photo: the body is the picture itself (the panel makes it a JPEG first). It replaces any earlier one.
@@ -3992,7 +4034,7 @@ app.put(
   express.raw({ type: () => true, limit: EXPENSE_PHOTO_MAX_BYTES }),
   async (req, res) => {
     const db = loadDb()
-    const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
+    const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department) && req.window.includes(e.createdAt))
     if (!expense) return res.status(404).json({ error: 'هزینه پیدا نشد' })
     const body = Buffer.isBuffer(req.body) ? req.body : null
     const mime = sniffMedia(body)
@@ -4014,10 +4056,10 @@ app.put(
 
 // The photo itself, for the staff only (a receipt is not for anyone to see): the panel reads it with its token.
 app.get('/api/admin/expenses/:id/photo', requireAdmin, (req, res) => {
-  const expense = (loadDb().expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
+  const expense = (loadDb().expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department) && req.window.includes(e.createdAt))
   const file = expense?.photo ? mediaPath(expense.photo) : null
   if (!file) return res.status(404).json({ error: 'عکس پیدا نشد' })
-  res.set('Cache-Control', 'private, max-age=86400')
+  res.set('Cache-Control', 'private, no-store')
   res.set('X-Content-Type-Options', 'nosniff')
   res.type(expense.photo.mime)
   res.sendFile(file)
@@ -4025,7 +4067,7 @@ app.get('/api/admin/expenses/:id/photo', requireAdmin, (req, res) => {
 
 app.delete('/api/admin/expenses/:id', requireAdmin, async (req, res) => {
   const db = loadDb()
-  const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department))
+  const expense = (db.expenses || []).find((e) => e.id === req.params.id && inDepartment(e, req.department) && req.window.includes(e.createdAt))
   if (!expense) return res.status(404).json({ error: 'هزینه پیدا نشد' })
   db.expenses = db.expenses.filter((e) => e.id !== expense.id)
   if (!(await stored(res, db))) return
@@ -4114,14 +4156,14 @@ app.post('/api/admin/login', async (req, res) => {
   const token = openSession(staff, { userAgent: req.headers['user-agent'], ip: requestIp(req) })
   logStaffAction(db, staff, 'ورود به پنل')
   if (!(await stored(res, db))) return
-  res.json({ token, staff: publicStaffMember(staff, staff), permissions: ROLES[staff.role]?.permissions || [] })
+  res.json({ token, staff: publicStaffMember(staff, staff), permissions: permissionsFor(staff) })
 })
 
 // Who is signed in on this device, and what they may do (the panel shows only those sections).
 app.get('/api/admin/me', requireAdmin, (req, res) => {
   res.json({
     staff: publicStaffMember(req.staff, req.staff),
-    permissions: ROLES[req.staff.role]?.permissions || [],
+    permissions: permissionsFor(req.staff),
   })
 })
 
@@ -4135,11 +4177,11 @@ app.post('/api/admin/logout', requireAdmin, async (req, res) => {
 
 // —— Staff accounts (owner only) ——
 
-const ROLE_OPTIONS = Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, permissions: r.permissions }))
+const ROLE_OPTIONS = Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, permissions: r.permissions, access: accessSettings({ role: id }, r.permissions) }))
 
 app.get('/api/admin/staff', requireAdmin, (req, res) => {
   const db = loadDb()
-  res.json({ staff: (db.staff || []).map((s) => publicStaffMember(s, req.staff)), roles: ROLE_OPTIONS })
+  res.json({ staff: (db.staff || []).map((s) => publicStaffMember(s, req.staff)), roles: ROLE_OPTIONS, configurable, requires })
 })
 
 // Every staff member's sessions, for the owner (product owner, 2026-11-24): each device signed in, where from,
@@ -4204,13 +4246,15 @@ app.post('/api/admin/staff', requireAdmin, async (req, res) => {
   if ((db.staff || []).some((s) => String(s.username).toLowerCase() === username)) {
     return res.status(400).json({ error: 'این نام کاربری گرفته شده' })
   }
-  if (!ROLES[role]) return res.status(400).json({ error: 'نقش را انتخاب کنید' })
+  if (req.body?.access !== undefined && (!validAccess(req.body.access) || ['owner', 'community'].includes(role))) return res.status(400).json({ error: 'دسترسی نامعتبر است' })
+  if (!Object.hasOwn(ROLES, role)) return res.status(400).json({ error: 'نقش را انتخاب کنید' })
   if (password.length < MIN_PASSWORD) return res.status(400).json({ error: `رمز حداقل ${MIN_PASSWORD} حرف باشد` })
   const staff = {
     id: `staff-${randomUUID().slice(0, 8)}`,
     username,
     name,
     role,
+    ...(req.body.access ? { access: req.body.access } : {}),
     passwordHash: hashStaffPassword(password),
     salary: 0,
     active: true,
@@ -4230,31 +4274,41 @@ app.patch('/api/admin/staff/:id', requireAdmin, async (req, res) => {
   const staff = (db.staff || []).find((s) => s.id === req.params.id)
   if (!staff) return res.status(404).json({ error: 'کارمند پیدا نشد' })
   const body = req.body || {}
+  if (body.name !== undefined && String(body.name).trim().length < 2) return res.status(400).json({ error: 'نام را بنویسید' })
+  if (body.password !== undefined && String(body.password).length < MIN_PASSWORD) {
+    return res.status(400).json({ error: `رمز حداقل ${MIN_PASSWORD} حرف باشد` })
+  }
+  if (body.active === false && staff.id === req.staff.id) {
+    return res.status(400).json({ error: 'نمی‌توانید حساب خودتان را غیرفعال کنید' })
+  }
+  const nextRole = body.role ?? staff.role
+  if (body.access !== undefined && (!validAccess(body.access) || ['owner', 'community'].includes(nextRole))) {
+    return res.status(400).json({ error: 'دسترسی نامعتبر است' })
+  }
   const otherOwners = (db.staff || []).filter((s) => s.id !== staff.id && s.role === 'owner' && s.active !== false)
+  if (nextRole === 'owner' && body.active === false && !otherOwners.length) {
+    return res.status(400).json({ error: 'کافه باید دست‌کم یک مالک فعال داشته باشد' })
+  }
   if (body.role !== undefined) {
-    if (!ROLES[body.role]) return res.status(400).json({ error: 'نقش نامعتبر است' })
+    if (typeof body.role !== 'string' || !Object.hasOwn(ROLES, body.role)) return res.status(400).json({ error: 'نقش نامعتبر است' })
     if (staff.role === 'owner' && body.role !== 'owner' && otherOwners.length === 0) {
       return res.status(400).json({ error: 'کافه باید دست‌کم یک مالک فعال داشته باشد' })
     }
+    if (body.role !== staff.role) delete staff.access
     staff.role = body.role
   }
+  if (body.access !== undefined) staff.access = body.access
   if (body.active !== undefined) {
     const active = body.active !== false
-    if (!active && staff.id === req.staff.id) return res.status(400).json({ error: 'نمی‌توانید حساب خودتان را غیرفعال کنید' })
-    if (!active && staff.role === 'owner' && otherOwners.length === 0) {
-      return res.status(400).json({ error: 'کافه باید دست‌کم یک مالک فعال داشته باشد' })
-    }
     staff.active = active
     if (!active) staff.sessions = []
   }
   if (body.name !== undefined) {
     const name = String(body.name).trim().slice(0, 40)
-    if (name.length < 2) return res.status(400).json({ error: 'نام را بنویسید' })
     staff.name = name
   }
   if (body.password !== undefined) {
     const password = String(body.password)
-    if (password.length < MIN_PASSWORD) return res.status(400).json({ error: `رمز حداقل ${MIN_PASSWORD} حرف باشد` })
     staff.passwordHash = hashStaffPassword(password)
     staff.loginEnabled = true
     // Signed out everywhere, except this device when it is their own account.

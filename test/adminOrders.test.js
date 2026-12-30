@@ -28,6 +28,7 @@ for (const [role, expectedStatus] of [
           this.statusCode = code
           return this
         },
+        set() {},
         json() {},
       })
       let reachedHandler = false

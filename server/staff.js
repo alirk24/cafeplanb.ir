@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from 'crypto'
 import { latinKeys, persianLetters } from './latinKeys.js'
+import { accessSettings, accessWindow, configurable } from './staffAccess.js'
 import { DEPARTMENTS, staffDepartment } from './departments.js'
 
 /**
@@ -14,6 +15,7 @@ import { DEPARTMENTS, staffDepartment } from './departments.js'
  */
 
 export const PERMISSIONS = [
+  'revenue.view', 'profit.view', 'history.view',
   'orders.view',
   'orders.edit',
   'orders.payment',
@@ -78,8 +80,17 @@ export const ROLES = {
   },
 }
 
+export function permissionsFor(staff) {
+  const base = ROLES[staff.role]?.permissions ?? []
+  const access = accessSettings(staff, base)
+  if (!access) return base
+  const permissions = [...base.filter(p => !configurable.includes(p)), ...access.permissions]
+  return permissions.filter(p => (configurable.includes(p) || base.includes(p)) &&
+    (p !== 'history.view' || access.days !== 1))
+}
+
 export function can(staff, permission) {
-  return Boolean(staff && ROLES[staff.role]?.permissions.includes(permission))
+  return Boolean(staff && permissionsFor(staff).includes(permission))
 }
 
 /**
@@ -345,6 +356,7 @@ export function publicStaffMember(staff, viewer = null) {
     name: staff.name,
     role: staff.role,
     roleLabel: ROLES[staff.role]?.label || staff.role,
+    access: accessSettings(staff, ROLES[staff.role]?.permissions ?? []),
     active: staff.active !== false,
     // An account made before sign-in per person (2026-11-22) cannot sign in until the owner sets its password.
     loginEnabled: staff.loginEnabled !== false,
@@ -381,6 +393,7 @@ function detailOf(req) {
   if (b.mode === 'count') parts.push(`شمارش: ${b.amount}`)
   else if (b.amount !== undefined) parts.push(`مقدار: ${b.amount}`)
   if (b.name) parts.push(String(b.name))
+  if (b.access) parts.push('تغییر دسترسی و بازه زمانی')
   if (b.role) parts.push(`نقش: ${ROLES[b.role]?.label || b.role}`)
   if (b.salary !== undefined) parts.push(`حقوق: ${b.salary}`)
   // An order's discount as the staff set it: a percentage, an amount, or taken off.
@@ -407,6 +420,8 @@ export function adminGuard({ loadDb, saveDb }) {
       return res.status(403).json({ error: 'دسترسی به این بخش را ندارید', code: 'ADMIN_FORBIDDEN' })
     }
     req.staff = staff
+    req.window = accessWindow(staff)
+    res.set('Cache-Control', 'private, no-store')
     const requestedDepartment = req.headers['x-planb-department']
     req.department = staffDepartment(staff) ?? (DEPARTMENTS.includes(requestedDepartment) ? requestedDepartment : null)
     // The session's use, for the owner's sessions view (online, last visit); written at most once a minute.

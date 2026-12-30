@@ -712,6 +712,7 @@ export type IncomingJoinRequestView = {
 }
 
 export type DayStat = {
+  hour?: number
   date: string
   orders: number
   revenue: number
@@ -755,6 +756,7 @@ export type StaffSalary = {
 }
 
 export type Accounting = {
+  hourly: boolean
   today: DayStat & { active: number }
   series: DayStat[]
   topItems: { name: string; qty: number; revenue: number }[]

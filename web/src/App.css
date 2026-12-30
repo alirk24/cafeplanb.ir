@@ -2466,6 +2466,21 @@ html:has(.auth-page) {
   color: var(--sun);
 }
 
+.staff-access {
+  display: grid;
+  gap: .8rem;
+  min-width: 0;
+  margin: 0;
+  padding: .9rem;
+  border: 1px solid rgba(var(--ink-rgb), .18);
+  border-radius: var(--radius);
+}
+.staff-access legend { font-weight: 800; }
+.staff-access small { color: var(--navy-muted); line-height: 1.8; }
+.staff-access > div { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.staff-page .staff-access > div label { display:flex; flex-direction:row; gap:.5rem; align-items:center; min-height:42px; font-size:.86rem; }
+.staff-page .staff-access input[type=checkbox] { width:18px; height:18px; accent-color:var(--sun); }
+
 .daily-range, .daily-range > div, .daily-charts h3 {
   display: flex;
   align-items: center;

@@ -8,6 +8,7 @@ import { useNewOrderEvents } from '../realtime'
 import { playSound, useAudioUnlock } from '../sound'
 import type { Department } from '../types'
 
+const tehranDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tehran' })
 const departmentLabels = { bar: 'کافی‌شاپ و بار', kitchen: 'آشپزخانه و غذا' }
 
 /**
@@ -45,8 +46,9 @@ export default function AdminLayout() {
   const [checking, setChecking] = useState(Boolean(getAdminToken()))
   const [department, setDepartment] = useState<Department | null>(null)
   const role = session?.staff.role
-  const fixedDepartment = role === 'cook' || role === 'food_manager' ? 'kitchen' :
-    role && ['manager', 'barista', 'storekeeper', 'accountant'].includes(role) ? 'bar' : null
+  const access = session?.staff.access
+  const fixedDepartment = access?.department === 'all' ? null : access?.department
+  const [calendarDay, setCalendarDay] = useState(tehranDate)
   // Live notice of a customer's new order, on any admin section, with a bell from sound.ts.
   const [orderAlerts, setOrderAlerts] = useState<{ id: string; text: string }[]>([])
   const navigate = useNavigate()
@@ -75,6 +77,38 @@ export default function AdminLayout() {
     window.addEventListener(ADMIN_AUTH_EVENT, ended)
     return () => window.removeEventListener(ADMIN_AUTH_EVENT, ended)
   }, [])
+
+  // Re-read the server's rules when the owner changes access, and clear yesterday's data at midnight.
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    const refresh = async () => {
+      setCalendarDay(tehranDate())
+      try {
+        const next = await adminMe()
+        if (active && (session.staff.role !== next.staff.role ||
+            JSON.stringify(session.staff.access) !== JSON.stringify(next.staff.access))) {
+          setAdminDepartment(null)
+          setDepartment(null)
+          setOrderAlerts([])
+          setSession(next)
+        }
+      } catch { /* An expired session is handled by ADMIN_AUTH_EVENT. */ }
+    }
+    const timer = window.setInterval(refresh, 60000)
+    const midnight = Date.parse(tehranDate() + 'T00:00:00+03:30') + 86400000
+    const reset = window.setTimeout(() => {
+      setCalendarDay(tehranDate())
+      setOrderAlerts([])
+    }, Math.max(100, midnight - Date.now() + 50))
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      clearInterval(timer)
+      clearTimeout(reset)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [session, calendarDay])
 
   // The browser only plays sound after a tap or key press, so the first one in the panel wakes the audio.
   useAudioUnlock()
@@ -148,7 +182,7 @@ export default function AdminLayout() {
           who={`${session.staff.name} · ${session.staff.roleLabel}`}
         />
         <div className="app-shell admin-body">
-          {role === 'owner' && current !== '/admin/recommendations' && (
+          {(role === 'owner' || access?.department === 'all') && current !== '/admin/recommendations' && (
             <label className="admin-department">
               <span>بخش مدیریت</span>
               <select className="skill-input" value={department ?? ''} onChange={(event) => {
@@ -165,7 +199,8 @@ export default function AdminLayout() {
             </label>
           )}
           {fixedDepartment && <p className="admin-department">{departmentLabels[fixedDepartment]}</p>}
-          {currentAllowed && <Outlet key={department ?? 'all'} />}
+          {access?.days ? <p className="muted-line">{access.days === 1 ? 'فقط امروز' : access.days.toLocaleString('fa-IR') + ' روز اخیر'} · به وقت تهران</p> : null}
+          {currentAllowed && <Outlet key={JSON.stringify([department, access, role, access?.days && calendarDay])} />}
         </div>
 
         {orderAlerts.length > 0 && (
