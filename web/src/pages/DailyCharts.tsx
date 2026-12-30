@@ -14,7 +14,7 @@ const charts = [
   { key: 'orders', label: 'تعداد سفارش روزانه', color: 'var(--navy)' },
 ] as const
 
-const hourLabel = (hour: number) => hour.toLocaleString('fa-IR', { minimumIntegerDigits: 2 }) + ':۰۰'
+const hourLabel = (hour: number, minutes = '۰۰') => hour.toLocaleString('fa-IR', { minimumIntegerDigits: 2 }) + ':' + minutes
 const shifts = [
   { name: 'صبح', first: 7, last: 14, color: '#e8a021' },
   { name: 'عصر', first: 15, last: 23, color: '#528be8' },
@@ -59,21 +59,27 @@ export default function DailyCharts({ series, hourly }: { series: DayStat[]; hou
         </div>}
         <span className="muted-line">{hourly ? calendar.format(Date.parse(rows[0].date)) : rows[0].label + ' تا ' + rows[rows.length - 1].label}</span>
       </div>
-      {hourly && <div className="shift-key">
-        {shifts.map(shift => <span key={shift.name}>
-          <i style={{ backgroundColor: shift.color }} aria-hidden="true" />
-          {shift.name} {hourLabel(shift.first)} تا {hourLabel(shift.last).replace(':۰۰', ':۵۹')}
-        </span>)}
-      </div>}
       {charts.filter(chart => rows[0][chart.key] !== undefined).map(({ key, label, color }) => {
         const total = period.reduce((sum, row) => sum + row[key], 0)
+        const formatTotal = (n: number) => key === 'orders' ? n.toLocaleString('fa-IR') + ' سفارش' : formatPrice(n)
         return (
           <div key={key} className="chart-block">
-            <h3>{hourly ? label.replace('روزانه', 'ساعتی') : label}<span>{hourly && 'کل روز · '}{key === 'orders' ? total.toLocaleString('fa-IR') + ' سفارش' : formatPrice(total)}</span></h3>
+            <h3>{hourly ? label.replace('روزانه', 'ساعتی') : label}<span>{hourly && 'کل روز · '}{formatTotal(total)}</span></h3>
             {key === 'profit' && <div className="muted-line day-note">
               درآمد منهای بهای مواد مصرفی و سایر هزینه‌های ثبت‌شده در همان {hourly ? 'ساعت' : 'روز'}
               {incomplete ? <div>بهای مواد بعضی سفارش‌ها ناقص است و سود ممکن است بیشتر از مقدار واقعی باشد.</div> :
                 estimated && <div>بهای مواد بعضی سفارش‌ها برآوردی است.</div>}
+            </div>}
+            {hourly && <div className="shift-totals" dir="ltr">
+              {shifts.map(shift => {
+                const subtotal = rows.reduce((sum, row) =>
+                  row.hour !== undefined && row.hour >= shift.first && row.hour <= shift.last ? sum + row[key] : sum, 0)
+                return <div key={shift.name} dir="rtl"
+                  style={{ borderColor: shift.color, backgroundColor: shift.color + '20' }}>
+                  <span>{shift.name} · {hourLabel(shift.first)} تا {hourLabel(shift.last, '۵۹')}</span>
+                  <strong className={subtotal < 0 ? 'shift-loss' : undefined}>{formatTotal(subtotal)}</strong>
+                </div>
+              })}
             </div>}
             <div dir="ltr" style={{ height: 240, width: '100%' }}>
               <ResponsiveContainer>

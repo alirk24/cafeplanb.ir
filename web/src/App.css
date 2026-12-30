@@ -2489,9 +2489,11 @@ html:has(.auth-page) {
   flex-wrap: wrap;
 }
 .daily-range .btn { width: auto; padding-inline: .75rem; }
-.shift-key { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-top: .65rem; font-size: .82rem; }
-.shift-key span { display: inline-flex; align-items: center; gap: .35rem; }
-.shift-key i { width: .8rem; height: .8rem; border-radius: .22rem; }
+.shift-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .75rem .25rem .25rem; }
+.shift-totals > div { border-top: 3px solid; border-radius: .7rem; padding: .5rem .25rem; text-align: center; }
+.shift-totals span { display: block; font-size: .78rem; color: var(--navy-soft); }
+.shift-totals strong { font-size: clamp(.88rem, 3.7vw, 1.08rem); overflow-wrap: anywhere; }
+.shift-loss { color: var(--danger); }
 .daily-charts h3 span { font-size: .9rem; color: var(--navy-soft); }
 .day-note { margin: 0 1rem .5rem; }
 .day-details {
