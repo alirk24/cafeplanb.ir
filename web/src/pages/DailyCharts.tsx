@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useAdminAccess } from '../components/AdminAccess'
 import type { DayStat } from '../types'
 import { formatPrice } from '../utils'
@@ -15,6 +15,10 @@ const charts = [
 ] as const
 
 const hourLabel = (hour: number) => hour.toLocaleString('fa-IR', { minimumIntegerDigits: 2 }) + ':۰۰'
+const shifts = [
+  { name: 'صبح', first: 7, last: 14, color: '#e8a021' },
+  { name: 'عصر', first: 15, last: 23, color: '#528be8' },
+]
 
 function Details({ row }: { row: DayStat }) {
   return (
@@ -34,12 +38,14 @@ function Details({ row }: { row: DayStat }) {
 export default function DailyCharts({ series, hourly }: { series: DayStat[]; hourly: boolean }) {
   const limit = useAdminAccess().staff?.access?.days
   const [days, setDays] = useState(0)
-  const rows = (days ? series.slice(-days) : series).map(row => ({
+  // Only the plotted hours change. The summaries still include the entire Tehran day.
+  const period = days && !hourly ? series.slice(-days) : series
+  const rows = period.filter(row => !hourly || (row.hour !== undefined && row.hour >= shifts[0].first && row.hour < 24)).map(row => ({
     ...row, label: row.hour === undefined ? calendar.format(Date.parse(row.date)) : hourLabel(row.hour),
   }))
   if (!rows.length) return null
-  const incomplete = rows.some(row => row.incomplete)
-  const estimated = rows.some(row => row.estimated)
+  const incomplete = period.some(row => row.incomplete)
+  const estimated = period.some(row => row.estimated)
   return (
     <section className="daily-charts" aria-label="نمودارهای حسابداری">
       <div className="daily-range">
@@ -53,11 +59,17 @@ export default function DailyCharts({ series, hourly }: { series: DayStat[]; hou
         </div>}
         <span className="muted-line">{hourly ? calendar.format(Date.parse(rows[0].date)) : rows[0].label + ' تا ' + rows[rows.length - 1].label}</span>
       </div>
+      {hourly && <div className="shift-key">
+        {shifts.map(shift => <span key={shift.name}>
+          <i style={{ backgroundColor: shift.color }} aria-hidden="true" />
+          {shift.name} {hourLabel(shift.first)} تا {hourLabel(shift.last).replace(':۰۰', ':۵۹')}
+        </span>)}
+      </div>}
       {charts.filter(chart => rows[0][chart.key] !== undefined).map(({ key, label, color }) => {
-        const total = rows.reduce((sum, row) => sum + row[key], 0)
+        const total = period.reduce((sum, row) => sum + row[key], 0)
         return (
           <div key={key} className="chart-block">
-            <h3>{hourly ? label.replace('روزانه', 'ساعتی') : label}<span>{key === 'orders' ? total.toLocaleString('fa-IR') + ' سفارش' : formatPrice(total)}</span></h3>
+            <h3>{hourly ? label.replace('روزانه', 'ساعتی') : label}<span>{hourly && 'کل روز · '}{key === 'orders' ? total.toLocaleString('fa-IR') + ' سفارش' : formatPrice(total)}</span></h3>
             {key === 'profit' && <div className="muted-line day-note">
               درآمد منهای بهای مواد مصرفی و سایر هزینه‌های ثبت‌شده در همان {hourly ? 'ساعت' : 'روز'}
               {incomplete ? <div>بهای مواد بعضی سفارش‌ها ناقص است و سود ممکن است بیشتر از مقدار واقعی باشد.</div> :
@@ -67,6 +79,10 @@ export default function DailyCharts({ series, hourly }: { series: DayStat[]; hou
               <ResponsiveContainer>
                 <BarChart data={rows} margin={{ right: 12, top: 10 }} maxBarSize={48} barCategoryGap={rows.length > 60 ? 0 : '15%'}>
                   <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="rgba(var(--ink-rgb), 0.12)" />
+                  {hourly && shifts.map(shift => (
+                    <ReferenceArea key={shift.name} x1={hourLabel(shift.first)} x2={hourLabel(shift.last)}
+                      fill={shift.color} fillOpacity={0.18} stroke="none" pointerEvents="none" />
+                  ))}
                   <XAxis dataKey="label" minTickGap={20} interval="preserveStartEnd" tick={{ fill: 'var(--navy)', fontSize: 11 }} />
                   <YAxis allowDecimals={false} tickFormatter={n => compact.format(n)} width={72}
                     tick={{ fill: 'var(--navy)', fontSize: 11 }} />
