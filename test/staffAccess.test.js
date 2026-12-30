@@ -106,6 +106,26 @@ test('staff limits cover records, writes, aggregates and changes to active accou
     token: owner, method: 'PATCH', body: { access }, status,
   })
   assert.equal(staff.access.days, 1)
+  const pastDate = iranDayKey(ago(30))
+  const pastPath = '/admin/accounting?date=' + pastDate
+  await request(pastPath, { ...actor, status: 403 })
+  for (const date of ['2025-02-30', 'invalid', '9999-12-31']) {
+    await request('/admin/accounting?date=' + date, { token: owner, status: 400 })
+  }
+  const past = await request(pastPath, { token: owner })
+  assert.equal(past.hourly, true)
+  assert.equal(past.today.date, pastDate)
+  assert.equal(past.today.orders, 1)
+  assert.equal(past.today.profit, 70)
+  assert.equal(past.topItems[0].qty, 1)
+  assert.equal(past.series.length, 24)
+  assert.ok(past.series.every(row => row.date === pastDate))
+  assert.equal(past.series[3].revenue, 100)
+  assert.equal(past.series[3].expenses, 20)
+  assert.ok(!past.canResetStats)
+  const empty = await request(pastPath, { token: owner, department: 'kitchen' })
+  assert.ok(empty.series.every(row => !row.revenue && !row.profit && !row.orders))
+  assert.deepEqual(empty.topItems, [])
   assert.equal((await read('accounting?days=100')).today.revenue, 100)
   assert.equal((await read('orders')).counts.all, 2)
   assert.deepEqual((await read('orders?day=yesterday')).orders.map(o => o.id), ['overnight'])
@@ -138,6 +158,7 @@ test('staff limits cover records, writes, aggregates and changes to active accou
     await request('/admin/' + path, { ...actor, status: 403 })
   }
   await set({ ...staff.access, department: 'all', days: 0 })
+  await request(pastPath, { ...actor, status: 403 })
   assert.equal((await request('/admin/orders', { token: actor.token })).counts.all, 9)
   assert.equal((await read('orders')).counts.all, 1)
   assert.equal((await request('/admin/accounting', { token: owner })).series.length, 101)

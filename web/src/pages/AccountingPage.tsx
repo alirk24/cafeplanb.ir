@@ -1,11 +1,51 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useSearchParams } from 'react-router-dom'
+import { useAdminAccess } from '../components/AdminAccess'
 import DailyCharts from './DailyCharts'
 import { fetchAccounting, resetSalesStats, updateStaffSalary } from '../api'
 import type { Accounting } from '../types'
 import { formatPrice } from '../utils'
 
+const tehran = { timeZone: 'Asia/Tehran' }
+const persianDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { ...tehran, dateStyle: 'full' })
+
 export default function AccountingPage() {
+  const owner = useAdminAccess().staff?.role === 'owner'
+  const [params, setParams] = useSearchParams()
+  const today = new Date().toLocaleDateString('en-CA', tehran)
+  const value = owner ? params.get('date') || '' : ''
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= '0001-01-01' && value <= today &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value) ? value : ''
+  function select(day: string) {
+    const next = new URLSearchParams(params)
+    if (day) next.set('date', day)
+    else next.delete('date')
+    setParams(next, { replace: true })
+  }
+  function step(offset: number) {
+    select(new Date(Date.parse(date || today) + offset * 86400000).toISOString().slice(0, 10))
+  }
+  return <>
+    {owner && <section className="accounting-date" aria-label="انتخاب تاریخ گزارش">
+      <label>گزارش ساعتی · تاریخ میلادی
+        <input className="skill-input" type="date" dir="ltr" min="0001-01-01" max={today} value={date}
+          onChange={e => select(e.target.value)} />
+      </label>
+      <div>
+        <button className="btn btn-sm btn-ghost" onClick={() => step(-1)} disabled={date === '0001-01-01'}>روز قبل</button>
+        <button className="btn btn-sm btn-ghost" onClick={() => select(today)}>امروز</button>
+        <button className="btn btn-sm btn-ghost" onClick={() => step(1)} disabled={!date || date >= today}>روز بعد</button>
+        {date && <button className="btn btn-sm btn-primary" onClick={() => select('')}>بازگشت به تاریخچه</button>}
+      </div>
+      {date && <strong aria-live="polite">{persianDate.format(Date.parse(date))} · به وقت تهران</strong>}
+    </section>}
+    <AccountingReport key={date} date={date} />
+  </>
+}
+
+function AccountingReport({ date }: { date: string }) {
+  const dayLabel = date ? 'روز انتخابی' : 'امروز'
   const [data, setData] = useState<Accounting | null>(null)
   const [error, setError] = useState('')
   const [salaryDrafts, setSalaryDrafts] = useState<Record<string, string>>({})
@@ -15,7 +55,7 @@ export default function AccountingPage() {
   const [notice, setNotice] = useState('')
 
   async function load() {
-    const next = await fetchAccounting()
+    const next = await fetchAccounting(date)
     setData(next)
     setSalaryDrafts(
       Object.fromEntries((next.salaries || []).map((s) => [s.id, String(s.salary || 0)])),
@@ -81,17 +121,17 @@ export default function AccountingPage() {
 
       <div className="stats-row">
         {data.today.revenue !== undefined && <div className="stat accent">
-          <p className="label">دخل امروز</p>
+          <p className="label">دخل {dayLabel}</p>
           <p className="value">{formatPrice(data.today.revenue)}</p>
         </div>}
         {data.today.profit !== undefined && <div className="stat">
-          <p className="label">{data.today.incomplete || data.today.estimated ? 'سود برآوردی امروز' : 'سود امروز'}</p>
+          <p className="label">{data.today.incomplete || data.today.estimated ? 'سود برآوردی' : 'سود'} {dayLabel}</p>
           <p className="value">{formatPrice(data.today.profit)}</p>
         </div>}
         {data.hourly && <>
-          {data.today.cost !== undefined && <div className="stat"><p className="label">مواد مصرفی امروز</p><p className="value">{formatPrice(data.today.cost)}</p></div>}
-          {data.today.expenses !== undefined && <div className="stat"><p className="label">سایر هزینه‌های امروز</p><p className="value">{formatPrice(data.today.expenses)}</p></div>}
-          <div className="stat"><p className="label">سفارش‌های امروز</p><p className="value">{data.today.orders.toLocaleString('fa-IR')}</p></div>
+          {data.today.cost !== undefined && <div className="stat"><p className="label">مواد مصرفی {dayLabel}</p><p className="value">{formatPrice(data.today.cost)}</p></div>}
+          {data.today.expenses !== undefined && <div className="stat"><p className="label">سایر هزینه‌های {dayLabel}</p><p className="value">{formatPrice(data.today.expenses)}</p></div>}
+          <div className="stat"><p className="label">سفارش‌های {dayLabel}</p><p className="value">{data.today.orders.toLocaleString('fa-IR')}</p></div>
         </>}
         {/* The payroll only for roles that see salaries (owner, accountant); the server sends none otherwise. */}
         {data.showSalaries !== false && (
@@ -146,7 +186,7 @@ export default function AccountingPage() {
       )}
 
 
-      <h3 style={{ marginTop: '1.5rem' }}>پرفروش‌های امروز</h3>
+      <h3 style={{ marginTop: '1.5rem' }}>پرفروش‌های {dayLabel}</h3>
       {data.topItems.length === 0 ? (
         <p className="empty">هنوز فروشی ثبت نشده.</p>
       ) : (

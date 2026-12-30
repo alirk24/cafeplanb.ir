@@ -1850,8 +1850,8 @@ export function updateOrderPayment(id: string, paymentType: PaymentType) {
   })
 }
 
-export function fetchAccounting() {
-  return request<Accounting>('/api/admin/accounting', {
+export function fetchAccounting(date?: string) {
+  return request<Accounting>('/api/admin/accounting' + (date ? '?date=' + encodeURIComponent(date) : ''), {
     headers: adminHeaders(),
   })
 }

@@ -49,7 +49,7 @@ export default function DailyCharts({ series, hourly }: { series: DayStat[]; hou
   return (
     <section className="daily-charts" aria-label="نمودارهای حسابداری">
       <div className="daily-range">
-        {hourly ? <strong>امروز به تفکیک ساعت</strong> : <div role="group" aria-label="بازه نمودارها">
+        {hourly ? <strong>گزارش ساعتی</strong> : <div role="group" aria-label="بازه نمودارها">
           {([0, 30, 7] as const).filter(n => !limit || n < limit).map(n => (
             <button key={n} type="button" className={'btn btn-sm ' + (days === n ? 'btn-primary' : 'btn-ghost')}
               aria-pressed={days === n} onClick={() => setDays(n)}>

@@ -3710,9 +3710,9 @@ app.put('/api/admin/inventory/recipes/:menuId', requireAdmin, async (req, res) =
   res.json(inventoryView(db, req))
 })
 
-function accountingData(data, req, onlyToday = false) {
+function accountingData(data, req, day = null) {
   const department = req.department
-  const visible = row => onlyToday ? iranDayKey(row.createdAt) === req.window.today : req.window.includes(row.createdAt)
+  const visible = row => day ? iranDayKey(row.createdAt) === day : req.window.includes(row.createdAt)
   return {
     ...data,
     orders: departmentOrders(data.orders, department).filter(visible),
@@ -3723,9 +3723,19 @@ function accountingData(data, req, onlyToday = false) {
 }
 
 app.get('/api/admin/accounting', requireAdmin, (req, res) => {
-  const hourly = !can(req.staff, 'history.view')
-  const db = accountingData(loadDb(), req, hourly)
-  const series = dailyAccounting(db, req.window.now)
+  const { date } = req.query
+  if (date !== undefined) {
+    if (req.staff.role !== 'owner') return res.status(403).json({ error: 'انتخاب تاریخ فقط برای مالک است' })
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < '0001-01-01' ||
+        date > req.window.today || iranDayKey(date) !== date) {
+      return res.status(400).json({ error: 'تاریخ معتبر تا امروز را انتخاب کنید' })
+    }
+  }
+  const hourly = date !== undefined || !can(req.staff, 'history.view')
+  const reportDay = date ?? req.window.today
+  const reportTime = date ? new Date(date + 'T12:00:00Z') : req.window.now
+  const db = accountingData(loadDb(), req, hourly ? reportDay : null)
+  const series = dailyAccounting(db, reportTime)
   const revenue = can(req.staff, 'revenue.view')
   const profit = can(req.staff, 'profit.view')
   const financialView = row => ({
@@ -3759,7 +3769,7 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
 
   const validOrders = db.orders.filter((o) => o.status !== 'cancelled')
   // The payroll only for those whose role shows salaries (owner, accountant).
-  const showSalaries = can(req.staff, 'salaries.view')
+  const showSalaries = !date && can(req.staff, 'salaries.view')
   // Deactivated accounts are off the payroll.
   const salaries = (showSalaries ? (db.staff || []).filter((s) => s.active !== false &&
     (!req.department || req.department === (staffDepartment(s) ?? 'bar'))) : []).map((s) => ({
@@ -3774,7 +3784,7 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
 
   res.json({
     today: { ...financialView(today), active: activeToday },
-    series: (hourly ? dailyAccounting(db, req.window.now, true) : series).map(financialView),
+    series: (hourly ? dailyAccounting(db, reportTime, true) : series).map(financialView),
     hourly,
     topItems: revenue ? topItems : topItems.map(({ name, qty }) => ({ name, qty })),
     totalOrders: validOrders.length,
@@ -3784,7 +3794,7 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
     showSalaries,
     canEditSalaries: !req.department && can(req.staff, 'salaries.edit'),
     // For the owner's "clear the figures" (below): how many orders it would take, and how many are still open.
-    ...(!req.department && can(req.staff, 'stats.reset')
+    ...(!date && !req.department && can(req.staff, 'stats.reset')
       ? {
           canResetStats: true,
           orderCount: db.orders.length,
