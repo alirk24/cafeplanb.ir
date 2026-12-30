@@ -54,7 +54,7 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
     if (department) headers['x-planb-department'] = department
     if (body) headers['content-type'] = 'application/json'
     const response = await fetch(`${url}/api${path}`, { method, headers, body: JSON.stringify(body) })
-    const answer = await response.json()
+    const answer = response.status === 204 ? null : await response.json()
     assert.equal(response.status, status, `${method} ${path}: ${JSON.stringify(answer)}`)
     return answer
   }
@@ -140,4 +140,44 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
   assert.equal((await request('/admin/accounting', cook)).today.revenue, 0)
   assert.equal((await request('/admin/inventory', cook)).ingredients[0].stock, 10)
   assert.equal((await request('/admin/inventory', barista)).ingredients.find((i) => i.id === drink.ingredient.id).stock, 10)
+
+  await request('/admin/recommendations', { ...cook, status: 403 })
+  const source = drink.item.id
+  const target = food.item.id
+  const drinkOnly = [{ id: source, qty: 1 }]
+  const both = [...drinkOnly, { id: target, qty: 1 }]
+  const suggest = async (items) => (await request('/recommendations', { method: 'POST', body: { items } })).choices
+  const manage = (body, status = 200) => request('/admin/recommendations', { token: owner, method: 'PUT', body, status })
+  async function deliver(items, recommendationToken) {
+    const { order } = await request('/orders', {
+      method: 'POST', status: 201, body: { items, recommendationToken, seat: 1, guestName: 'Test' },
+    })
+    await request('/admin/orders/' + order.id, { token: owner, method: 'PATCH', body: { status: 'done' } })
+  }
+  for (let i = 0; i < 5; i++) await deliver(i < 3 ? both : drinkOnly)
+  const pending = await request('/admin/recommendations', { token: owner })
+  assert.deepEqual(pending.suggestions, [{ source, target, count: 3, total: 5 }])
+  assert.deepEqual(await suggest(drinkOnly), [])
+  const rejected = await manage({ revision: 0, source, target, action: 'reject' })
+  assert.deepEqual(rejected.suggestions, [])
+  assert.deepEqual(await suggest(drinkOnly), [])
+  await manage({ revision: 1, action: 'remove', source, target })
+  await manage({ revision: 2, action: 'approve', source, target })
+  await manage({ revision: 2, action: 'remove', source, target }, 409)
+  assert.deepEqual(await suggest(both), [])
+  const [choice] = await suggest(drinkOnly)
+  assert.equal(choice.target, target)
+  for (const event of ['shown', 'added', 'added']) {
+    await request('/recommendations/events', { method: 'POST', body: { token: choice.token, event }, status: 204 })
+  }
+  await deliver(both, choice.token)
+  const manual = await manage({ revision: 3, action: 'save', source: target, target: source, priority: 1, active: true, message: 'Test' })
+  assert.deepEqual(manual.stats, { shown: 1, added: 1, sales: 301, profit: 297, unknown: 0 })
+  assert.equal((await suggest([{ id: target, qty: 1 }]))[0].message, 'Test')
+  await request('/admin/inventory/ingredients/' + food.ingredient.id + '/stock', {
+    ...kitchen, method: 'POST', body: { mode: 'count', amount: 0 },
+  })
+  assert.deepEqual(await suggest(drinkOnly), [])
+  await manage({ revision: 4, action: 'settings', enabled: false, limit: 1 })
+  assert.deepEqual(await suggest([{ id: target, qty: 1 }]), [])
 })

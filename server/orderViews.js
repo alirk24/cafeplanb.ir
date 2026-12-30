@@ -1,6 +1,7 @@
 /** Only the guest's device should have the secret that lets it edit an order. */
 export function staffOrder(order) {
-  const { guestToken, ...rest } = order
+  const { guestToken, pairing, ...rest } = order
+  void pairing
   void guestToken
   return rest
 }

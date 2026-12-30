@@ -88,6 +88,8 @@ export function can(staff, permission) {
  */
 const RULES = [
   ['GET', /^\/me$/, null, null],
+  ['GET', /^\/recommendations$/, 'staff', null],
+  ['PUT', /^\/recommendations$/, 'staff', 'مدیریت پیشنهادهای منو'],
   ['POST', /^\/logout$/, null, null],
   ['GET', /^\/orders$/, 'orders.view', null],
   ['GET', /^\/feedback$/, 'orders.view', null],

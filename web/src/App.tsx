@@ -28,6 +28,7 @@ import AdminXpPage from './pages/AdminXpPage'
 import AdminMissionsPage from './pages/AdminMissionsPage'
 import QrPage from './pages/QrPage'
 import AdminMenuPage from './pages/AdminMenuPage'
+import RecommendationsPage from './pages/RecommendationsPage'
 import AdminInventoryPage from './pages/AdminInventoryPage'
 import AdminReportsPage from './pages/AdminReportsPage'
 import AdminStaffPage from './pages/AdminStaffPage'
@@ -98,6 +99,7 @@ export default function App() {
           <Route path="xp" element={<AdminXpPage />} />
           <Route path="missions" element={<AdminMissionsPage />} />
           <Route path="menu" element={<AdminMenuPage />} />
+          <Route path="recommendations" element={<RecommendationsPage />} />
           <Route path="inventory" element={<AdminInventoryPage />} />
           <Route path="reports" element={<AdminReportsPage />} />
           <Route path="staff" element={<AdminStaffPage />} />

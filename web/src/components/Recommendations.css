@@ -1,0 +1,81 @@
+.pair-strip {
+  margin-block: 12px;
+  padding-block: 6px;
+  text-align: start;
+}
+.pair-strip header, .pair-controls, .pair-admin article {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pair-strip header { justify-content: space-between; font-size: .9rem; }
+.pair-strip header button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 8px;
+  font: inherit;
+}
+.pair-strip > div {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 6px;
+}
+.pair-strip .pair-choice {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  align-items: center;
+  flex: 0 0 180px;
+  gap: 5px 9px;
+  border: 1px solid #1c286428;
+  background: #fffbf4;
+  color: #1c2864;
+  text-align: start;
+  padding: 9px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: .84rem;
+  cursor: pointer;
+}
+.pair-choice img, .pair-choice svg { width: 46px; height: 46px; border-radius: 10px; object-fit: cover; }
+.pair-choice small, .pair-admin small { display: block; line-height: 1.7; }
+.pair-choice b, .pair-choice > small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.pair-choice b { color: #aa3915; }
+.pair-admin { max-width: 940px; margin-inline: auto; padding-bottom: 60px; }
+.pair-admin h1 { font-size: 1.4rem; }
+.pair-admin h2 { font-size: 1.08rem; margin: 0 0 14px; }
+.pair-admin section {
+  padding: clamp(14px, 3vw, 24px);
+  margin-block: 14px;
+  border: 1px solid #81869e50;
+  background: var(--paper);
+  border-radius: 18px;
+}
+.pair-admin article { border-top: 1px solid #81869e40; padding-block: 12px; }
+.pair-admin article > div { flex: 1 1 200px; overflow-wrap: anywhere; }
+.pair-admin dl, .pair-admin form {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 142px), 1fr));
+}
+.pair-admin form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); }
+.pair-admin dt, .pair-admin small { opacity: .78; font-size: .84rem; }
+.pair-admin dd { margin: 4px 0; font-weight: 700; }
+.pair-admin select, .pair-admin input:not([type=checkbox]) {
+  display: block;
+  min-height: 44px;
+  max-width: 100%;
+  border-radius: 10px;
+  border: 1px solid #81869e70;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  padding: 6px;
+}
+.pair-admin form select, .pair-admin form input:not([type=checkbox]) { width: 100%; }
+.pair-admin label { min-width: 0; }
+.pair-admin .pair-controls { justify-content: space-between; }
+.pair-admin .pair-controls select { display: inline-block; margin-inline: 10px; }
+.pair-feedback:not(:empty) { position: sticky; top: 70px; z-index: 2; background: var(--paper); padding: 8px; }

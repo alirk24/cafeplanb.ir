@@ -18,6 +18,7 @@ export const SECTIONS: { path: string; label: string; permission: string | null 
   { path: '/admin', label: 'سفارش‌ها', permission: 'orders.view' },
   { path: '/admin/inventory', label: 'انبار', permission: 'inventory.view' },
   { path: '/admin/menu', label: 'منو', permission: 'menu.view' },
+  { path: '/admin/recommendations', label: 'پیشنهادها', permission: 'staff' },
   { path: '/admin/accounting', label: 'حسابداری', permission: 'accounting.view' },
   { path: '/admin/expenses', label: 'هزینه‌ها و سود', permission: 'expenses.view' },
   { path: '/admin/xp', label: 'امتیازها', permission: 'xp' },
@@ -147,7 +148,7 @@ export default function AdminLayout() {
           who={`${session.staff.name} · ${session.staff.roleLabel}`}
         />
         <div className="app-shell admin-body">
-          {role === 'owner' && (
+          {role === 'owner' && current !== '/admin/recommendations' && (
             <label className="admin-department">
               <span>بخش مدیریت</span>
               <select className="skill-input" value={department ?? ''} onChange={(event) => {

@@ -1,0 +1,163 @@
+import { randomUUID } from 'node:crypto'
+import { itemProfits, stockProblem } from './inventory.js'
+
+function configuration(db) {
+  const saved = db.settings?.recommendations ?? {}
+  const ids = new Set(db.menu.map(item => item.id))
+  const rules = (saved.rules ?? []).filter(rule => ids.has(rule.source) && ids.has(rule.target))
+  return { enabled: saved.enabled ?? true, limit: saved.limit ?? 3, revision: saved.revision ?? 0, rules }
+}
+
+// Count distinct baskets, so a large group ordering many portions counts once.
+export function candidates(db, rules) {
+  const ids = new Set(db.menu.map(item => item.id))
+  const counts = new Map()
+  const pairs = new Map()
+  for (const order of db.orders) {
+    if (order.status !== 'done') continue
+    const basket = new Set(order.items.map(item => item.id).filter(id => ids.has(id)))
+    for (const source of basket) {
+      counts.set(source, (counts.get(source) ?? 0) + 1)
+      if (!pairs.has(source)) pairs.set(source, new Map())
+      const row = pairs.get(source)
+      for (const target of basket) {
+        if (target !== source) row.set(target, (row.get(target) ?? 0) + 1)
+      }
+    }
+  }
+  const suggestions = []
+  for (const [source, row] of pairs) {
+    const total = counts.get(source)
+    for (const [target, count] of row) {
+      if (count < 3 || total < 5 || rules.some(rule => rule.source === source && rule.target === target)) continue
+      suggestions.push({ source, target, count, total })
+    }
+  }
+  return suggestions.sort((a, b) => b.count - a.count || b.count / b.total - a.count / a.total)
+}
+
+function dashboard(db) {
+  const config = configuration(db)
+  const stats = { shown: 0, added: 0, sales: 0, profit: 0, unknown: 0, ...db.settings?.pairingStats }
+  for (const order of db.orders) {
+    if (order.status !== 'done' || !order.pairing || !order.subtotal) continue
+    const { source, target, cost } = order.pairing
+    const line = order.items.find(item => item.id === target)
+    if (!line || !order.items.some(item => item.id === source)) continue
+    const revenue = Math.round(line.price * order.total / order.subtotal)
+    stats.sales += revenue
+    if (cost == null) stats.unknown++
+    else stats.profit += revenue - cost
+  }
+  const menu = db.menu.map(({ id, name, category, department }) => ({ id, name, category, department }))
+  return { ...config, menu, stats, suggestions: candidates(db, config.rules) }
+}
+
+function update(db, body) {
+  const config = configuration(db)
+  const { source, target, action } = body
+  if (config.revision !== body.revision) return null
+  if (action === 'settings') {
+    if (typeof body.enabled !== 'boolean' || ![1, 2, 3].includes(body.limit)) return null
+    config.enabled = body.enabled
+    config.limit = body.limit
+  } else {
+    if (source === target || ![source, target].every(id => db.menu.some(item => item.id === id))) return null
+    const existing = config.rules.find(rule => rule.source === source && rule.target === target)
+    const rest = config.rules.filter(rule => rule !== existing)
+    if (action === 'remove') {
+      config.rules = rest
+    } else if (action === 'reject' || action === 'approve') {
+      if (!candidates(db, config.rules).some(pair => pair.source === source && pair.target === target)) return null
+      rest.push({ source, target, priority: 3, message: '', active: action === 'approve', rejected: action === 'reject', automatic: true })
+      config.rules = rest
+    } else if (action === 'save') {
+      if (typeof body.message !== 'string' || body.message.length > 80 || typeof body.active !== 'boolean' ||
+        !Number.isInteger(body.priority) || body.priority < 1 || body.priority > 99) return null
+      rest.push({ source, target, message: body.message.trim(), priority: body.priority, active: body.active,
+        automatic: existing?.automatic ?? false })
+      config.rules = rest
+    } else return null
+  }
+  config.revision++
+  return config
+}
+
+export function selectPairings(db, lines) {
+  const config = configuration(db)
+  if (!config.enabled || !lines.length) return []
+  const cart = new Set(lines.map(line => line.id))
+  const choices = []
+  for (const rule of config.rules.sort((a, b) => a.priority - b.priority)) {
+    if (!rule.active || rule.rejected || !cart.has(rule.source) || cart.has(rule.target)) continue
+    if (choices.some(choice => choice.target === rule.target)) continue
+    const product = db.menu.find(item => item.id === rule.target)
+    if (!product || stockProblem(db, [...lines, { ...product, qty: 1 }])) continue
+    choices.push(rule)
+    if (choices.length === config.limit) break
+  }
+  return choices
+}
+
+const displays = new Map()
+
+export function recordPairing(db, order, token) {
+  const display = displays.get(token)
+  if (!display || display.expires < Date.now()) return
+  const { source, target } = display
+  if (![source, target].every(id => order.items.some(item => item.id === id))) return
+  // Checkout may arrive before the browser's separate click event.
+  countEvent(db, display, 'added')
+  const margin = itemProfits(db).find(item => item.id === target)
+  order.pairing = { source, target, cost: margin?.missing.length ? null : margin?.cost ?? null }
+  displays.delete(token)
+}
+
+function countEvent(db, display, event) {
+  const stats = db.settings.pairingStats ??= { shown: 0, added: 0 }
+  if (!display.shown) stats.shown++
+  display.shown = true
+  if (event === 'added' && !display.added) {
+    stats.added++
+    display.added = true
+  }
+}
+
+export function mountRecommendations(app, { loadDb, stored, orderLines }) {
+  app.get('/api/admin/recommendations', (_req, res) => res.json(dashboard(loadDb())))
+  app.put('/api/admin/recommendations', async (req, res) => {
+    const db = loadDb()
+    const config = update(db, req.body ?? {})
+    if (!config) return res.status(409).json({ error: 'اطلاعات تغییر کرده یا نامعتبر است. صفحه را دوباره بارگذاری کنید.' })
+    db.settings = { ...db.settings, recommendations: config }
+    if (await stored(res, db)) res.json(dashboard(db))
+  })
+
+  app.post('/api/recommendations', (req, res) => {
+    const db = loadDb()
+    const { lines } = orderLines(db, req.body?.items)
+    if (!lines) return res.json({ choices: [] })
+    const now = Date.now()
+    for (const [token, entry] of displays) {
+      if (entry.expires > now && displays.size < 5000) break
+      displays.delete(token)
+    }
+    const choices = selectPairings(db, lines).map(({ source, target, message }) => {
+      const token = randomUUID()
+      displays.set(token, { source, target, expires: now + 3600000 })
+      return { target, message, token }
+    })
+    res.json({ choices })
+  })
+
+  app.post('/api/recommendations/events', async (req, res) => {
+    const { token, event } = req.body ?? {}
+    const display = displays.get(token)
+    if (!display || display.expires < Date.now() || !['shown', 'added'].includes(event) || display[event]) {
+      return res.sendStatus(204)
+    }
+    const db = loadDb()
+    countEvent(db, display, event)
+    if (await stored(res, db)) res.sendStatus(204)
+  })
+}

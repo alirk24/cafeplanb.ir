@@ -26,6 +26,7 @@ import clubLogo from '../components/planb-club.svg'
 import winterWindow from '../components/winter-window.svg'
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
+import CartSuggestions from '../components/CartSuggestions'
 import OrderFeedbackPrompt from '../components/OrderFeedbackPrompt'
 import { useOrderRefresh } from '../useOrderRefresh'
 import { useSocialNotifications } from '../useSocialNotifications'
@@ -100,6 +101,8 @@ export default function MenuPage() {
   const [cat, setCat] = useState('همه')
   const [query, setQuery] = useState('')
   const [cart, setCart] = useState<CartItem[]>([])
+  const [accepted, setAccepted] = useState<{ id: string; token: string }>()
+  const recommendationToken = accepted?.token
   const [sheetOpen, setSheetOpen] = useState(false)
   const [note, setNote] = useState('')
   // Someone ordering without an account gives their name; the staff see the order under it.
@@ -190,6 +193,7 @@ export default function MenuPage() {
 
   function setQty(item: MenuItem, wanted: number) {
     const qty = Math.min(wanted, capOf(item))
+    if (qty <= 0 && accepted?.id === item.id) setAccepted(undefined)
     if (wanted > 0 && qty <= 0) return
     // Taking the last thing out of the cart closes the cart: there is nothing left in it to look at. An order
     // being changed is different, since emptying it is one step on the way to deleting or refilling it.
@@ -411,6 +415,7 @@ export default function MenuPage() {
           'planb.pendingOrder',
           JSON.stringify({
             items: cart.map((c) => ({ id: c.id, qty: c.qty })),
+            recommendationToken,
             seat,
             note,
             discountCode: discount?.code ?? null,
@@ -421,7 +426,8 @@ export default function MenuPage() {
         return
       }
       const name = asksName ? guestName.trim() : undefined
-      const result = await placeOrder({ seat, items, note, discountCode: discount?.code, guestName: name })
+      const result = await placeOrder({ seat, items, note, discountCode: discount?.code, guestName: name, recommendationToken })
+      setAccepted(undefined)
       if (name) keepGuestName(name)
       // What this order holds is no longer free for the next one.
       loadMenu().catch(() => {})
@@ -607,6 +613,14 @@ export default function MenuPage() {
                     <strong>{formatPrice(c.price * c.qty)}</strong>
                   </div>
                 ))}
+                {!editingId && !recommendationToken && cart.length > 0 && (
+                  <CartSuggestions key={JSON.stringify(cart.map(item => [item.id, item.qty]))}
+                    cart={cart} menu={menu} disabled={submitting}
+                    onAdd={(item, token) => {
+                      setQty(item, 1)
+                      setAccepted({ id: item.id, token })
+                    }} />
+                )}
                 {editingId && cart.length === 0 && (
                   <p className="empty">چیزی در سفارش نمانده؛ از منو اضافه کن یا انصراف بده.</p>
                 )}

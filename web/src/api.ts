@@ -145,7 +145,7 @@ if (typeof window !== 'undefined') {
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  if (options.method && options.method !== 'GET') forgetAnswers(...answersTouchedBy(url))
+  if (options.method && options.method !== 'GET' && url !== '/api/recommendations') forgetAnswers(...answersTouchedBy(url))
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -200,6 +200,49 @@ export async function fetchMenu() {
 
 export function fetchAdminMenu() {
   return request<MenuAnswer>('/api/admin/menu', { headers: adminHeaders() })
+}
+
+export type PairRule = {
+  source: string
+  target: string
+  priority: number
+  active: boolean
+  message: string
+  automatic?: boolean
+  rejected?: boolean
+}
+
+export type RecommendationPanel = {
+  revision: number
+  enabled: boolean
+  limit: number
+  menu: Pick<MenuItem, 'id' | 'name' | 'category' | 'department'>[]
+  rules: PairRule[]
+  suggestions: { source: string; target: string; count: number; total: number }[]
+  stats: { shown: number; added: number; sales: number; profit: number; unknown: number }
+}
+
+export function recommendationsPanel(change?: Record<string, unknown>) {
+  return request<RecommendationPanel>('/api/admin/recommendations', {
+    headers: adminHeaders(),
+    method: change ? 'PUT' : 'GET',
+    body: JSON.stringify(change),
+  })
+}
+
+export type CartChoice = { token: string; target: string; message: string }
+
+export function cartSuggestions(items: { id: string; qty: number }[], signal: AbortSignal) {
+  return request<{ choices: CartChoice[] }>('/api/recommendations', {
+    method: 'POST', body: JSON.stringify({ items }), signal,
+  })
+}
+
+export function noteSuggestion(token: string, event: 'shown' | 'added') {
+  void fetch('/api/recommendations/events', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, event }), keepalive: true,
+  }).catch(() => {})
 }
 
 /** A menu item as the staff form sends it. */
@@ -1339,6 +1382,7 @@ export function checkDiscountCode(code: string, items: { id: string; qty: number
 export type OwnOrderChange = { items: { id: string; qty: number }[]; note?: string; discountCode?: string }
 
 export function placeOrder(payload: {
+  recommendationToken?: string
   seat: number | null
   items: { id: string; qty: number }[]
   note?: string

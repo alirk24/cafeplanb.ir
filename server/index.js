@@ -1,4 +1,5 @@
 import express from 'express'
+import { mountRecommendations, recordPairing } from './recommendations.js'
 import cors from 'cors'
 import { createHash, randomBytes, randomUUID, randomInt } from 'crypto'
 import fs from 'fs'
@@ -2654,9 +2655,7 @@ app.patch('/api/admin/campaigns/:id', requireAdmin, async (req, res) => {
 })
 
 // —— The menu, edited by the staff ——
-// Items keep the shape the menu has always had (id, category, name, price, desc). The database reads the menu
-// back in id order, so a new item's id ("x0001", "x0002", …) sorts after every older one: it lands at the end
-// of the menu, and the customer menu shows each category's items together.
+// New products use unique IDs so a deleted item's history and pairings cannot transfer to its replacement.
 const MENU_NAME_MAX = 60
 const MENU_CATEGORY_MAX = 30
 const MENU_DESC_MAX = 120
@@ -2710,16 +2709,11 @@ function rememberMenuOrder(db) {
   db.settings = { ...(db.settings || {}), menuOrder: db.menu.map((m) => m.id) }
 }
 
-function nextMenuItemId(menu) {
-  const used = menu.map((m) => /^x(\d+)$/.exec(m.id)).filter(Boolean).map((m) => Number(m[1]))
-  return `x${String((used.length ? Math.max(...used) : 0) + 1).padStart(4, '0')}`
-}
-
 app.post('/api/admin/menu', requireAdmin, async (req, res) => {
   const db = loadDb()
   const input = readMenuItemInput(req.body)
   if (input.error) return res.status(400).json({ error: input.error })
-  const item = { id: nextMenuItemId(db.menu), ...input.fields, department: req.department ?? 'bar' }
+  const item = { id: randomUUID(), ...input.fields, department: req.department ?? 'bar' }
   // At the end of its category (or as a new category at the end of the menu).
   db.menu.push(item)
   rememberMenuOrder(db)
@@ -2982,6 +2976,8 @@ function campaignTerms(campaign) {
   }
 }
 
+mountRecommendations(app, { loadDb, stored, orderLines })
+
 app.post('/api/orders', async (req, res) => {
   const { seat, items, note } = req.body || {}
   const db = loadDb()
@@ -3040,6 +3036,7 @@ app.post('/api/orders', async (req, res) => {
   // the last serving: this one holds its ingredients from now until it is served or cancelled.
   const short = stockProblem(db, normalized)
   if (short) return res.status(409).json({ error: short, code: 'OUT_OF_STOCK' })
+  recordPairing(db, order, req.body.recommendationToken)
   db.orders.unshift(order)
   if (!(await stored(res, db))) return
   // The staff's panel hears and sees a new online order at once (order alerts in the admin panel).
