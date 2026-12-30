@@ -64,3 +64,19 @@
   .pb-tiles button { font-size:14px }
   .pb-title { margin:20px 0 }
 }
+
+@media (prefers-color-scheme: dark) {
+  .menu-page:has(.pb) { background:var(--cream) }
+  .pb { --ink:#f8f1e7; --orange:#ff925b; color-scheme:dark }
+  .pb .pb-logo { border-radius:8px; box-shadow:0 0 0 4px #fdf6ec }
+  .pb header span { border-color:#384358 }
+  .pb .pb-cart, .pb-hero { background:#142238; box-shadow:0 0 0 1px #384358 }
+  .pb-hero label { background:#26364e; color:var(--ink); box-shadow:inset 0 0 0 1px #4b5c74 }
+  .pb-hero input::placeholder { color:#d4dbe5; opacity:1 }
+  .pb-again, .pb-grid article { background:var(--paper); box-shadow:0 0 0 1px #313d50 }
+  .pb small, .pb-grid p { color:#c3ccda }
+  .pb-nav { background:#171e29; border-color:#354055 }
+  .pb :is(.pb-add,.pb-step button), .pb b { color:#151c2a }
+  .pb-photo button { color:white }
+  .menu-page:has(.pb) .menu-checkout { background:#273c5a; border-color:#50627c }
+}

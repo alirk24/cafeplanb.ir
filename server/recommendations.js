@@ -1,6 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import { itemProfits, stockProblem } from './inventory.js'
 
+/** Return only the featured IDs. Costs and sales are private to management. */
+export function featuredItems(db, menu) {
+  const units = new Map()
+  let delivered = 0
+  for (const order of db.orders || []) {
+    if (order.status !== 'done') continue
+    for (const { id, qty } of order.items) units.set(id, (units.get(id) || 0) + qty)
+    if (++delivered === 500) break
+  }
+  const available = new Set(menu.filter(m => (m.left == null || m.left > 0) &&
+    !m.category.includes('به زودی') && !m.category.includes('افزودنی')).map(m => m.id))
+  const candidates = itemProfits(db).filter(m => available.has(m.id))
+  const priced = candidates.filter(m => !m.missing.length && m.profit > 0)
+  // Without any complete positive estimates, fall back to demand for uncosted items.
+  if (!priced.length) {
+    return candidates.filter(m => (m.profit == null || m.missing.length) && units.has(m.id))
+      .sort((a, b) => units.get(b.id) - units.get(a.id)).slice(0, 8).map(m => m.id)
+  }
+  const demand = m => Math.log1p(units.get(m.id) || 0)
+  const topProfit = Math.max(...priced.map(m => m.profit))
+  const topDemand = Math.max(Math.log(2), ...priced.map(demand))
+  const score = m => 0.7 * m.profit / topProfit + 0.3 * demand(m) / topDemand
+  return priced.sort((a, b) => score(b) - score(a) || b.profit - a.profit)
+    .slice(0, 8).map(m => m.id)
+}
+
 const dismissalOptions = [15, 30, 60, 180, 1440, 0] // Zero keeps the dismissal for this tab's session.
 
 function dismissalMinutes(db) {

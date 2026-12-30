@@ -1,5 +1,5 @@
 import express from 'express'
-import { mountRecommendations, recordPairing } from './recommendations.js'
+import { mountRecommendations, recordPairing, featuredItems } from './recommendations.js'
 import cors from 'cors'
 import { createHash, randomBytes, randomUUID, randomInt } from 'crypto'
 import fs from 'fs'
@@ -1034,18 +1034,7 @@ function serveMenu(req, res) {
     photo: menuPhotoId(m),
     left: left[m.id] === null || left[m.id] === undefined ? null : Math.min(MAX_PER_ITEM, left[m.id]),
   }))
-  // Newest first. Only expose item IDs, never order details or sales volumes.
-  const counts = new Map()
-  if (req.path === '/api/menu') {
-    let delivered = 0
-    for (const order of db.orders) {
-      if (order.status !== 'done') continue
-      for (const { id, qty } of order.items) counts.set(id, (counts.get(id) || 0) + qty)
-      if (++delivered === 500) break
-    }
-  }
-  const popularIds = menu.map(item => item.id).filter(id => counts.has(id))
-    .sort((a, b) => counts.get(b) - counts.get(a))
+  const popularIds = req.path === '/api/menu' ? featuredItems(db, menu) : []
   res.json({ menu, popularIds, seatCount: db.seatCount, maxPerItem: MAX_PER_ITEM })
 }
 
