@@ -61,6 +61,7 @@ import {
   reservedStock,
   stockProblem,
   ingredientInput,
+  dailyAccounting,
   itemProfits,
   monthlyProfit,
   moveStock,
@@ -3682,33 +3683,21 @@ app.put('/api/admin/inventory/recipes/:menuId', requireAdmin, async (req, res) =
   res.json(inventoryView(db, req.department))
 })
 
+function accountingData(data, department) {
+  return {
+    ...data,
+    orders: departmentOrders(data.orders, department),
+    menu: data.menu.filter(item => inDepartment(item, department)),
+    ingredients: (data.ingredients || []).filter(item => inDepartment(item, department)),
+    expenses: (data.expenses || []).filter(item => inDepartment(item, department)),
+  }
+}
+
 app.get('/api/admin/accounting', requireAdmin, (req, res) => {
-  const data = loadDb()
-  const db = { ...data, orders: departmentOrders(data.orders, req.department) }
-  const days = Math.min(30, Math.max(7, Number(req.query.days) || 14))
-  const todayKey = iranDayKey(new Date().toISOString())
-
-  const byDay = {}
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date()
-    d.setDate(d.getDate() - i)
-    const key = iranDayKey(d.toISOString())
-    byDay[key] = { date: key, orders: 0, revenue: 0, cancelled: 0 }
-  }
-
-  for (const order of db.orders) {
-    const key = iranDayKey(order.createdAt)
-    if (!byDay[key]) continue
-    if (order.status === 'cancelled') {
-      byDay[key].cancelled += 1
-      continue
-    }
-    byDay[key].orders += 1
-    byDay[key].revenue += order.total
-  }
-
-  const series = Object.values(byDay)
-  const today = byDay[todayKey] || { date: todayKey, orders: 0, revenue: 0, cancelled: 0 }
+  const db = accountingData(loadDb(), req.department)
+  const series = dailyAccounting(db)
+  const today = series.at(-1)
+  const todayKey = today.date
 
   const todayOrders = db.orders.filter(
     (o) => iranDayKey(o.createdAt) === todayKey && o.status !== 'cancelled',
@@ -3731,30 +3720,6 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
   ).length
 
   const validOrders = db.orders.filter((o) => o.status !== 'cancelled')
-  const customerMap = {}
-  for (const order of validOrders) {
-    const user = order.userId ? (db.users || []).find((u) => u.id === order.userId) : null
-    const key = order.userId || `guest:${order.seat || 'na'}:${order.id}`
-    if (!customerMap[key]) {
-      customerMap[key] = {
-        id: key,
-        userId: order.userId || null,
-        name: user?.name || order.guestName || (order.seat ? `صندلی ${order.seat}` : 'مهمان'),
-        contact: !req.department || ['manager', 'accountant'].includes(req.staff.role) ? user?.contact || '' : '',
-        orderCount: 0,
-        totalSpent: 0,
-        lastOrderAt: order.createdAt,
-      }
-    }
-    const row = customerMap[key]
-    row.orderCount += 1
-    row.totalSpent += order.total
-    if (new Date(order.createdAt) > new Date(row.lastOrderAt)) {
-      row.lastOrderAt = order.createdAt
-    }
-  }
-
-  const customers = Object.values(customerMap).sort((a, b) => b.orderCount - a.orderCount)
   // The payroll only for those whose role shows salaries (owner, accountant).
   const showSalaries = can(req.staff, 'salaries.view')
   // Deactivated accounts are off the payroll.
@@ -3775,8 +3740,6 @@ app.get('/api/admin/accounting', requireAdmin, (req, res) => {
     topItems,
     totalOrders: validOrders.length,
     seatCount: db.seatCount,
-    customerCount: customers.length,
-    customers,
     salaries,
     totalSalaries,
     showSalaries,
@@ -4018,14 +3981,7 @@ const costView = (i) => ({ id: i.id, name: i.name, unit: i.unit, stock: i.stock,
 // What the café earns (product owner, 2026-11-29): each menu item's cost and profit at today's ingredient costs,
 // the profit month by month, and the ingredients with their costs (inventory.js).
 app.get('/api/admin/expenses/profit', requireAdmin, (req, res) => {
-  const data = loadDb()
-  const db = {
-    ...data,
-    orders: departmentOrders(data.orders, req.department),
-    menu: data.menu.filter((item) => inDepartment(item, req.department)),
-    ingredients: (data.ingredients || []).filter((item) => inDepartment(item, req.department)),
-    expenses: (data.expenses || []).filter((item) => inDepartment(item, req.department)),
-  }
+  const db = accountingData(loadDb(), req.department)
   res.json({ months: monthlyProfit(db, 12), items: itemProfits(db), ingredients: (db.ingredients || []).map(costView) })
 })
 

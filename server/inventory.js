@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import { departmentOf, departmentOrder, orderDepartments } from './departments.js'
-import { PAYMENT_TYPES, recordedPaymentType } from './orderViews.js'
+import { iranDayKey, PAYMENT_TYPES, recordedPaymentType } from './orderViews.js'
 
 /**
  * The café's store (product owner, 2026-11-22): what is in stock, what each menu item is made of, and every change.
@@ -443,6 +443,50 @@ function orderCostDetails(db, order) {
 /** What an order's ingredients cost: what was kept when it was served, else its recipes at today's costs. */
 export function orderCost(db, order) {
   return orderCostDetails(db, order).cost
+}
+
+/** Same recognition and costing as monthlyProfit, one row per Tehran calendar day. */
+export function dailyAccounting(db, now = new Date()) {
+  const today = iranDayKey(now)
+  const days = new Map()
+  let first = today
+  function day(date) {
+    if (!days.has(date)) days.set(date, {
+      date, orders: 0, cancelled: 0, revenue: 0, cost: 0, expenses: 0,
+      profit: 0, estimated: false, incomplete: false,
+    })
+    if (date < first) first = date
+    return days.get(date)
+  }
+  for (const order of db.orders || []) {
+    const date = iranDayKey(order.createdAt)
+    if (!date || date > today) continue
+    const row = day(date)
+    if (order.status === 'cancelled') {
+      row.cancelled++
+      continue
+    }
+    const { cost, estimated, incomplete } = orderCostDetails(db, order)
+    row.orders++
+    row.revenue += order.total || 0
+    row.cost += cost
+    row.estimated ||= estimated || incomplete === undefined
+    row.incomplete ||= incomplete === true
+  }
+  for (const expense of db.expenses || []) {
+    const date = iranDayKey(expense.createdAt)
+    if (!date || date > today) continue
+    const row = day(date)
+    if (expense.kind !== 'stock') row.expenses += expense.amount || 0
+  }
+  // Increment the ISO calendar keys in UTC so host time zone changes cannot skip a day.
+  const series = []
+  for (let time = Date.parse(first); time <= Date.parse(today); time += 86400000) {
+    const row = day(new Date(time).toISOString().slice(0, 10))
+    row.profit = row.revenue - row.cost - row.expenses
+    series.push(row)
+  }
+  return series
 }
 
 const PERSIAN_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند']

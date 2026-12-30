@@ -1,18 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+import DailyCharts from './DailyCharts'
 import { fetchAccounting, resetSalesStats, updateStaffSalary } from '../api'
 import type { Accounting } from '../types'
 import { formatPrice } from '../utils'
-import { useShowMore } from '../usePaging'
 
 export default function AccountingPage() {
   const [data, setData] = useState<Accounting | null>(null)
@@ -24,7 +15,7 @@ export default function AccountingPage() {
   const [notice, setNotice] = useState('')
 
   async function load() {
-    const next = await fetchAccounting(14)
+    const next = await fetchAccounting()
     setData(next)
     setSalaryDrafts(
       Object.fromEntries((next.salaries || []).map((s) => [s.id, String(s.salary || 0)])),
@@ -74,17 +65,10 @@ export default function AccountingPage() {
     }
   }
 
-  // Every customer is in the totals; the list shows them a page at a time.
-  const { shown: shownCustomers, hasMore: moreCustomers, endRef: endCustomers } = useShowMore(data?.customers ?? [])
 
   if (error && !data) return <p className="error-text">{error}</p>
   if (!data) return <p className="empty">در حال محاسبه…</p>
 
-  const chartData = data.series.map((d) => ({
-    ...d,
-    label: d.date.slice(5),
-    revenueT: Math.round(d.revenue / 1000),
-  }))
 
   return (
     <div>
@@ -101,12 +85,8 @@ export default function AccountingPage() {
           <p className="value">{formatPrice(data.today.revenue)}</p>
         </div>
         <div className="stat">
-          <p className="label">سفارش امروز</p>
-          <p className="value">{data.today.orders}</p>
-        </div>
-        <div className="stat">
-          <p className="label">تعداد مشتریان</p>
-          <p className="value">{data.customerCount}</p>
+          <p className="label">{data.today.incomplete || data.today.estimated ? 'سود برآوردی امروز' : 'سود امروز'}</p>
+          <p className="value">{formatPrice(data.today.profit)}</p>
         </div>
         {/* The payroll only for roles that see salaries (owner, accountant); the server sends none otherwise. */}
         {data.showSalaries !== false && (
@@ -116,6 +96,8 @@ export default function AccountingPage() {
           </div>
         )}
       </div>
+
+      <DailyCharts series={data.series} />
 
       {data.showSalaries !== false && (
       <div className="chart-block">
@@ -158,71 +140,6 @@ export default function AccountingPage() {
       </div>
       )}
 
-      <div className="chart-block">
-        <h3>مشتریان و تعداد سفارش</h3>
-        {(data.customers || []).length === 0 ? (
-          <p className="empty">هنوز مشتری ثبت نشده.</p>
-        ) : (
-          <div className="order-list">
-            {shownCustomers.map((c) => (
-              <div key={c.id} className="sheet-line" style={{ borderBottom: '1px solid rgba(var(--ink-rgb), 0.1)' }}>
-                <span>
-                  <strong>{c.name}</strong>
-                  {c.contact ? ` · ${c.contact}` : ''}
-                  <div className="muted-line">{c.orderCount} سفارش</div>
-                </span>
-                <strong>{formatPrice(c.totalSpent)}</strong>
-              </div>
-            ))}
-            {moreCustomers && <div ref={endCustomers} className="list-end" aria-hidden />}
-          </div>
-        )}
-      </div>
-
-      <div className="chart-block">
-        <h3>درآمد روزانه (هزار تومان)</h3>
-        <div style={{ width: '100%', height: 260 }}>
-          <ResponsiveContainer>
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(var(--ink-rgb), 0.12)" />
-              <XAxis dataKey="label" tick={{ fill: 'var(--navy)', fontSize: 11 }} />
-              <YAxis tick={{ fill: 'var(--navy)', fontSize: 11 }} width={40} />
-              <Tooltip
-                contentStyle={{
-                  background: 'var(--cream)',
-                  border: '1px solid var(--navy)',
-                  borderRadius: 12,
-                  direction: 'rtl',
-                }}
-                formatter={(value) => [`${value} هزار`, 'درآمد']}
-              />
-              <Bar dataKey="revenueT" fill="#E85A2A" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      <div className="chart-block">
-        <h3>تعداد سفارش روزانه</h3>
-        <div style={{ width: '100%', height: 220 }}>
-          <ResponsiveContainer>
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(var(--ink-rgb), 0.12)" />
-              <XAxis dataKey="label" tick={{ fill: 'var(--navy)', fontSize: 11 }} />
-              <YAxis allowDecimals={false} tick={{ fill: 'var(--navy)', fontSize: 11 }} width={30} />
-              <Tooltip
-                contentStyle={{
-                  background: 'var(--cream)',
-                  border: '1px solid var(--navy)',
-                  borderRadius: 12,
-                  direction: 'rtl',
-                }}
-              />
-              <Bar dataKey="orders" fill="var(--navy)" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
 
       <h3 style={{ marginTop: '1.5rem' }}>پرفروش‌های امروز</h3>
       {data.topItems.length === 0 ? (
@@ -245,8 +162,8 @@ export default function AccountingPage() {
         <div className="stats-reset">
           <h3>صفر کردن آمار</h3>
           <p>
-            همهٔ سفارش‌ها پاک می‌شوند و دخل، نمودارها، پرفروش‌ها و تعداد مشتریان از صفر شروع می‌شوند. کاربران، چت‌ها،
-            منو و انبار دست نمی‌خورند.
+            همهٔ سفارش‌ها پاک می‌شوند. فروش و تعداد سفارش‌ها از صفر شروع می‌شوند و سود با هزینه‌های ثبت‌شده دوباره محاسبه می‌شود.
+            کاربران، چت‌ها، منو و انبار دست نمی‌خورند.
           </p>
           <button
             type="button"

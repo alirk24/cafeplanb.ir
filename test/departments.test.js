@@ -148,13 +148,18 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
   assert.ok(delivered.deliveredAt)
 
   for (const [actor, ticket] of [[cook, foodTicket], [barista, barTicket]]) {
-    assert.equal((await request('/admin/accounting', actor)).today.revenue, ticket.total)
+    const report = await request('/admin/accounting', actor)
+    assert.equal(report.today.revenue, ticket.total)
+    assert.equal(report.series.at(-1).profit, ticket.total - 4 - 10)
+    assert.equal('customers' in report, false)
     const { months } = await request('/admin/expenses/profit', actor)
     assert.equal(months.at(-1).payments.pos.total, ticket.total)
     assert.equal(months.at(-1).profit, ticket.total - 4 - 10)
     assert.equal((await request('/admin/expenses', actor)).expenses.length, 1)
   }
-  assert.equal((await request('/admin/accounting', { token: owner })).today.revenue, order.total)
+  const combined = await request('/admin/accounting', { token: owner })
+  assert.equal(combined.today.revenue, order.total)
+  assert.equal(combined.today.profit, order.total - 28)
   await request(path, { token: owner, method: 'PATCH', body: { status: 'cancelled' } })
   assert.equal((await request('/admin/accounting', cook)).today.revenue, 0)
   assert.equal((await request('/admin/inventory', cook)).ingredients[0].stock, 10)

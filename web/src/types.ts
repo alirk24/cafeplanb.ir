@@ -716,6 +716,11 @@ export type DayStat = {
   orders: number
   revenue: number
   cancelled: number
+  cost: number
+  expenses: number
+  profit: number
+  estimated: boolean
+  incomplete: boolean
 }
 
 export type StaffRole = 'manager' | 'barista'
@@ -739,15 +744,6 @@ export type Staff = {
   salary?: number
 }
 
-export type AccountingCustomer = {
-  id: string
-  userId: string | null
-  name: string
-  contact: string
-  orderCount: number
-  totalSpent: number
-  lastOrderAt: string
-}
 
 export type StaffSalary = {
   id: string
@@ -764,8 +760,6 @@ export type Accounting = {
   topItems: { name: string; qty: number; revenue: number }[]
   totalOrders: number
   seatCount: number
-  customerCount: number
-  customers: AccountingCustomer[]
   salaries: StaffSalary[]
   /** The payroll is shown only to roles that see salaries (owner, accountant); only the owner changes it. */
   showSalaries?: boolean
