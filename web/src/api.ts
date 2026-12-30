@@ -213,6 +213,7 @@ export type PairRule = {
 }
 
 export type RecommendationPanel = {
+  dismissalMinutes: number
   revision: number
   enabled: boolean
   limit: number
@@ -233,7 +234,7 @@ export function recommendationsPanel(change?: Record<string, unknown>) {
 export type CartChoice = { token: string; target: string; message: string }
 
 export function cartSuggestions(items: { id: string; qty: number }[], signal: AbortSignal) {
-  return request<{ choices: CartChoice[] }>('/api/recommendations', {
+  return request<{ choices: CartChoice[]; dismissalMinutes: number }>('/api/recommendations', {
     method: 'POST', body: JSON.stringify({ items }), signal,
   })
 }

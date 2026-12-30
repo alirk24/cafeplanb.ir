@@ -39,7 +39,7 @@ export default function RecommendationsPage() {
   }
 
   if (!panel) return <p className="empty">{error || 'در حال بارگذاری…'}</p>
-  const { stats, rules, menu, enabled, limit } = panel
+  const { stats, rules, menu, enabled, limit, dismissalMinutes } = panel
   const name = (id: string) => menu.find(item => item.id === id)?.name
   const options = (exclude = '') => menu.filter(item => item.id !== exclude).map(item => (
     <option key={item.id} value={item.id}>{item.name} · {item.category} · {item.department === 'kitchen' ? 'غذا' : 'بار'}</option>
@@ -58,6 +58,17 @@ export default function RecommendationsPage() {
             <select value={limit} disabled={busy}
               onChange={event => change('settings', { enabled, limit: Number(event.target.value) })}>
               {[1, 2, 3].map(value => <option key={value} value={value}>{number(value)}</option>)}
+            </select>
+          </label>
+          <label>مدت پنهان ماندن پس از «فعلاً نه»
+            <select value={dismissalMinutes} disabled={busy}
+              onChange={event => change('settings', { enabled, limit, dismissalMinutes: Number(event.target.value) })}>
+              <option value={15}>۱۵ دقیقه (پیش‌فرض)</option>
+              <option value={30}>۳۰ دقیقه</option>
+              <option value={60}>۱ ساعت</option>
+              <option value={180}>۳ ساعت</option>
+              <option value={1440}>۲۴ ساعت</option>
+              <option value={0}>تا بستن این تب</option>
             </select>
           </label>
         </div>

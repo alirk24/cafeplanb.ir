@@ -156,6 +156,7 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
   }
   for (let i = 0; i < 5; i++) await deliver(i < 3 ? both : drinkOnly)
   const pending = await request('/admin/recommendations', { token: owner })
+  assert.equal(pending.dismissalMinutes, 15)
   assert.deepEqual(pending.suggestions, [{ source, target, count: 3, total: 5 }])
   assert.deepEqual(await suggest(drinkOnly), [])
   const rejected = await manage({ revision: 0, source, target, action: 'reject' })
@@ -178,6 +179,17 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
     ...kitchen, method: 'POST', body: { mode: 'count', amount: 0 },
   })
   assert.deepEqual(await suggest(drinkOnly), [])
-  await manage({ revision: 4, action: 'settings', enabled: false, limit: 1 })
+  const settings = { action: 'settings', enabled: true, limit: 3 }
+  await manage({ ...settings, revision: 4, dismissalMinutes: -1 }, 409)
+  let revision = 4
+  for (const dismissalMinutes of [30, 60, 180, 1440, 15, 0]) {
+    const saved = await manage({ ...settings, revision, dismissalMinutes })
+    revision = saved.revision
+    assert.equal(saved.dismissalMinutes, dismissalMinutes)
+    const response = await request('/recommendations', { method: 'POST', body: { items: drinkOnly } })
+    assert.equal(response.dismissalMinutes, dismissalMinutes)
+  }
+  const disabled = await manage({ revision, action: 'settings', enabled: false, limit: 1 })
+  assert.equal(disabled.dismissalMinutes, 0)
   assert.deepEqual(await suggest([{ id: target, qty: 1 }]), [])
 })

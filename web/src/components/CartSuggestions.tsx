@@ -6,6 +6,17 @@ import CafeIcon from './CafeIcon'
 import './Recommendations.css'
 
 const dismissalKey = 'planb.pairings.dismissed'
+const expiryKey = 'planb.pairings.hiddenUntil'
+let memoryExpiry = 0
+
+function readExpiry() {
+  try {
+    if (sessionStorage.getItem(dismissalKey) === '1') return Infinity
+    const expiry = Number(localStorage.getItem(expiryKey))
+    if (Number.isFinite(expiry) && expiry > Date.now()) return expiry
+  } catch { /* Storage may be disabled in this browser. */ }
+  return memoryExpiry > Date.now() ? memoryExpiry : 0
+}
 
 function Choice({ choice, item, disabled, add }: {
   choice: CartChoice
@@ -43,36 +54,65 @@ export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
   onAdd: (item: MenuItem, token: string) => void
   disabled: boolean
 }) {
-  const [hidden, setHidden] = useState(() => {
-    try { return sessionStorage.getItem(dismissalKey) === '1' } catch { return false }
-  })
+  const [expiry, setExpiry] = useState(readExpiry)
+  const [minutes, setMinutes] = useState(15)
   const [choices, setChoices] = useState<CartChoice[]>([])
+
+  function dismiss() {
+    const until = minutes === 0 ? Infinity : Date.now() + minutes * 60_000
+    try {
+      if (minutes === 0) sessionStorage.setItem(dismissalKey, '1')
+      else localStorage.setItem(expiryKey, String(until))
+    } catch {
+      memoryExpiry = until
+    }
+    setExpiry(until)
+  }
+
   useEffect(() => {
-    if (hidden) return
+    const refresh = () => setExpiry(readExpiry())
+    const timer = expiry > 0 && Number.isFinite(expiry)
+      ? window.setTimeout(refresh, Math.max(0, expiry - Date.now()))
+      : undefined
+    window.addEventListener('storage', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('storage', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [expiry])
+
+  useEffect(() => {
+    if (expiry) {
+      setChoices([])
+      return
+    }
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       cartSuggestions(cart.map(({ id, qty }) => ({ id, qty })), controller.signal)
-        .then(answer => setChoices(answer.choices))
+        .then(answer => {
+          if (controller.signal.aborted) return
+          setMinutes(answer.dismissalMinutes ?? 15)
+          setChoices(answer.choices)
+        })
         .catch(() => {})
     }, 180)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [cart, hidden])
+  }, [cart, expiry])
   const available = choices.flatMap(choice => {
     const item = menu.find(product => product.id === choice.target)
     return item && item.left !== 0 && !cart.some(line => line.id === item.id) ? [{ item, choice }] : []
   })
-  if (hidden || !available.length) return null
+  if (expiry || !available.length) return null
   return (
     <section className="pair-strip" aria-label="پیشنهاد پلن بی">
       <header>
         <strong>کنارش چی می‌چسبه؟</strong>
-        <button type="button" onClick={() => {
-          setHidden(true)
-          try { sessionStorage.setItem(dismissalKey, '1') } catch { /* Keep the local dismissal. */ }
-        }}>فعلاً نه</button>
+        <button type="button" onClick={dismiss}>فعلاً نه</button>
       </header>
       <div>
         {available.map(({ choice, item }) => (

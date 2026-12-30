@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { itemProfits, stockProblem } from './inventory.js'
 
+const dismissalOptions = [15, 30, 60, 180, 1440, 0] // Zero keeps the dismissal for this tab's session.
+
+function dismissalMinutes(db) {
+  const minutes = db.settings?.recommendations?.dismissalMinutes
+  return dismissalOptions.includes(minutes) ? minutes : 15
+}
+
 function configuration(db) {
   const saved = db.settings?.recommendations ?? {}
   const ids = new Set(db.menu.map(item => item.id))
   const rules = (saved.rules ?? []).filter(rule => ids.has(rule.source) && ids.has(rule.target))
-  return { enabled: saved.enabled ?? true, limit: saved.limit ?? 3, revision: saved.revision ?? 0, rules }
+  return { enabled: saved.enabled ?? true, limit: saved.limit ?? 3, revision: saved.revision ?? 0,
+    dismissalMinutes: dismissalMinutes(db), rules }
 }
 
 // Count distinct baskets, so a large group ordering many portions counts once.
@@ -61,6 +69,10 @@ function update(db, body) {
     if (typeof body.enabled !== 'boolean' || ![1, 2, 3].includes(body.limit)) return null
     config.enabled = body.enabled
     config.limit = body.limit
+    if (body.dismissalMinutes !== undefined) {
+      if (!dismissalOptions.includes(body.dismissalMinutes)) return null
+      config.dismissalMinutes = body.dismissalMinutes
+    }
   } else {
     if (source === target || ![source, target].every(id => db.menu.some(item => item.id === id))) return null
     const existing = config.rules.find(rule => rule.source === source && rule.target === target)
@@ -136,7 +148,7 @@ export function mountRecommendations(app, { loadDb, stored, orderLines }) {
   app.post('/api/recommendations', (req, res) => {
     const db = loadDb()
     const { lines } = orderLines(db, req.body?.items)
-    if (!lines) return res.json({ choices: [] })
+    if (!lines) return res.json({ choices: [], dismissalMinutes: dismissalMinutes(db) })
     const now = Date.now()
     for (const [token, entry] of displays) {
       if (entry.expires > now && displays.size < 5000) break
@@ -147,7 +159,7 @@ export function mountRecommendations(app, { loadDb, stored, orderLines }) {
       displays.set(token, { source, target, expires: now + 3600000 })
       return { target, message, token }
     })
-    res.json({ choices })
+    res.json({ choices, dismissalMinutes: dismissalMinutes(db) })
   })
 
   app.post('/api/recommendations/events', async (req, res) => {
