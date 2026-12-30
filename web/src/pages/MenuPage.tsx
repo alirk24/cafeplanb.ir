@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -107,6 +107,8 @@ export default function MenuPage() {
   const [note, setNote] = useState('')
   // Someone ordering without an account gives their name; the staff see the order under it.
   const [guestName, setGuestName] = useState(readGuestName)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const [nameChecked, setNameChecked] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   // The line shown above the guest's orders after one was placed or changed.
   const [notice, setNotice] = useState('')
@@ -268,6 +270,7 @@ export default function MenuPage() {
   // A new order without an account needs a name (the server asks the same); a member's, or a change, does not.
   const asksName = !user && !getUserToken() && !editingId
   const nameMissing = asksName && guestName.trim().length < 2
+  const showNameError = nameChecked && nameMissing
 
   async function applyCode() {
     setCodeBusy(true)
@@ -322,6 +325,7 @@ export default function MenuPage() {
 
   /** Closing the sheet in the middle of changing an order drops the unsaved changes with it. */
   function closeSheet() {
+    setNameChecked(false)
     if (editingId) cancelEdit()
     setSheetOpen(false)
     backToProfile()
@@ -378,6 +382,13 @@ export default function MenuPage() {
   }
 
   async function submit() {
+    if (nameMissing) {
+      setNameChecked(true)
+      nameInput.current?.focus({ preventScroll: true })
+      nameInput.current?.scrollIntoView({ block: 'center' })
+      return
+    }
+    setNameChecked(false)
     setSubmitting(true)
     setError('')
     const items = cart.map((c) => ({ id: c.id, qty: c.qty }))
@@ -614,7 +625,8 @@ export default function MenuPage() {
                   </div>
                 ))}
                 {!editingId && !recommendationToken && cart.length > 0 && (
-                  <CartSuggestions key={JSON.stringify(cart.map(item => [item.id, item.qty]))}
+                  <CartSuggestions key={JSON.stringify([discount?.code, cart.map(item => [item.id, item.qty])])}
+                    discountCode={discount?.code}
                     cart={cart} menu={menu} disabled={submitting}
                     onAdd={(item, token) => {
                       setQty(item, 1)
@@ -625,16 +637,26 @@ export default function MenuPage() {
                   <p className="empty">چیزی در سفارش نمانده؛ از منو اضافه کن یا انصراف بده.</p>
                 )}
                 {asksName && (
-                  <input
-                    className="skill-input order-name"
-                    placeholder="اسمت (برای ثبت سفارش)"
-                    value={guestName}
-                    onChange={(e) => setGuestName(e.target.value)}
-                    maxLength={40}
-                    autoComplete="name"
-                    aria-label="اسم"
-                    required
-                  />
+                  <>
+                    <input
+                      ref={nameInput}
+                      className="skill-input order-name"
+                      placeholder="اسمت (برای ثبت سفارش)"
+                      value={guestName}
+                      onChange={(e) => setGuestName(e.target.value)}
+                      maxLength={40}
+                      autoComplete="name"
+                      aria-label="اسم"
+                      aria-invalid={showNameError}
+                      aria-describedby={showNameError ? 'guest-name-error' : undefined}
+                      required
+                    />
+                    {showNameError && (
+                      <p id="guest-name-error" className="error-text" role="alert">
+                        {guestName.trim() ? 'اسمت باید حداقل دو حرف داشته باشه.' : 'لطفاً برای ثبت سفارش اسمت رو بنویس.'}
+                      </p>
+                    )}
+                  </>
                 )}
                 <textarea
                   placeholder="یادداشت سفارش (اختیاری)"
@@ -708,7 +730,7 @@ export default function MenuPage() {
                   type="button"
                   // Clear of the discount code row (or the totals) above it.
                   style={{ width: '100%', marginTop: '1rem' }}
-                  disabled={submitting || cart.length === 0 || nameMissing}
+                  disabled={submitting || cart.length === 0}
                   onClick={submit}
                 >
                   {submitting ? 'در حال ثبت…' : editingId ? 'ذخیره تغییرات' : 'ثبت سفارش'}

@@ -2976,7 +2976,7 @@ function campaignTerms(campaign) {
   }
 }
 
-mountRecommendations(app, { loadDb, stored, orderLines })
+mountRecommendations(app, { loadDb, stored, orderLines, findUsableCampaign, discountFor })
 
 app.post('/api/orders', async (req, res) => {
   const { seat, items, note } = req.body || {}

@@ -7,6 +7,25 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
+import { selectPairings } from '../server/recommendations.js'
+
+test('pairings use payable totals, prefer affordable qualifying items and stop above 500,000', () => {
+  const menu = [{ id: 'tea', price: 100000 }, { id: 'cake', price: 300000 }, { id: 'cookie', price: 78000 }]
+  const rules = ['cake', 'cookie'].map((target, priority) => ({ source: 'tea', target, priority: priority + 1, active: true }))
+  const db = { menu, settings: { recommendations: { rules, limit: 1 } } }
+  const pick = (lineTotal, payable) => selectPairings(db, [{ id: 'tea', qty: 1, lineTotal }], payable)[0]?.target
+  assert.equal(pick(100000), 'cake')
+  assert.equal(pick(422000), 'cake')
+  assert.equal(pick(422001), 'cookie')
+  assert.equal(pick(500000), 'cookie')
+  assert.equal(pick(500001), undefined)
+  assert.equal(pick(600000, amount => amount - 150000), 'cookie')
+  assert.equal(pick(600000, amount => Math.round(amount * 0.7)), 'cake')
+  rules.reverse()
+  rules[0].priority = 1
+  rules[1].priority = 2
+  assert.equal(pick(340000), 'cake')
+})
 
 async function startApp(t, port, password) {
   const data = await mkdtemp(join(tmpdir(), 'planb-departments-'))
@@ -192,4 +211,11 @@ test('a shared order has scoped queues, stock and financial reports', { timeout:
   const disabled = await manage({ revision, action: 'settings', enabled: false, limit: 1 })
   assert.equal(disabled.dismissalMinutes, 0)
   assert.deepEqual(await suggest([{ id: target, qty: 1 }]), [])
+  const rankings = [{ source, targets: [target] }, { source: target, targets: [source] }]
+  await manage({ revision: disabled.revision, action: 'rankings', rankings: [...rankings, { source, targets: [source] }] }, 409)
+  const ranked = await manage({ revision: disabled.revision, action: 'rankings', rankings })
+  assert.equal(ranked.rules.length, 2)
+  assert.equal(ranked.rules[1].message, 'Test')
+  assert.equal(ranked.enabled, false)
+  assert.equal(ranked.dismissalMinutes, 0)
 })

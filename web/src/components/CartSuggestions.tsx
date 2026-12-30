@@ -9,9 +9,11 @@ const dismissalKey = 'planb.pairings.dismissed'
 const expiryKey = 'planb.pairings.hiddenUntil'
 let memoryExpiry = 0
 
-function readExpiry() {
+function readExpiry(minutes: number) {
   try {
-    if (sessionStorage.getItem(dismissalKey) === '1') return Infinity
+    // Earlier clients wrote a session-only flag even for visits now governed by a timer.
+    if (minutes === 0 && sessionStorage.getItem(dismissalKey) === '1') return Infinity
+    if (minutes > 0) sessionStorage.removeItem(dismissalKey)
     const expiry = Number(localStorage.getItem(expiryKey))
     if (Number.isFinite(expiry) && expiry > Date.now()) return expiry
   } catch { /* Storage may be disabled in this browser. */ }
@@ -48,17 +50,19 @@ function Choice({ choice, item, disabled, add }: {
   )
 }
 
-export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
+export default function CartSuggestions({ cart, menu, onAdd, disabled, discountCode }: {
+  discountCode?: string
   cart: CartItem[]
   menu: MenuItem[]
   onAdd: (item: MenuItem, token: string) => void
   disabled: boolean
 }) {
-  const [expiry, setExpiry] = useState(readExpiry)
-  const [minutes, setMinutes] = useState(15)
+  const [expiry, setExpiry] = useState(0)
+  const [minutes, setMinutes] = useState<number | null>(null)
   const [choices, setChoices] = useState<CartChoice[]>([])
 
   function dismiss() {
+    if (minutes === null) return
     const until = minutes === 0 ? Infinity : Date.now() + minutes * 60_000
     try {
       if (minutes === 0) sessionStorage.setItem(dismissalKey, '1')
@@ -70,7 +74,8 @@ export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
   }
 
   useEffect(() => {
-    const refresh = () => setExpiry(readExpiry())
+    if (minutes === null) return
+    const refresh = () => setExpiry(readExpiry(minutes))
     const timer = expiry > 0 && Number.isFinite(expiry)
       ? window.setTimeout(refresh, Math.max(0, expiry - Date.now()))
       : undefined
@@ -81,7 +86,7 @@ export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
       window.removeEventListener('storage', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [expiry])
+  }, [expiry, minutes])
 
   useEffect(() => {
     if (expiry) {
@@ -90,11 +95,14 @@ export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
     }
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
-      cartSuggestions(cart.map(({ id, qty }) => ({ id, qty })), controller.signal)
+      cartSuggestions(cart.map(({ id, qty }) => ({ id, qty })), controller.signal, discountCode)
         .then(answer => {
           if (controller.signal.aborted) return
-          setMinutes(answer.dismissalMinutes ?? 15)
-          setChoices(answer.choices)
+          const duration = answer.dismissalMinutes ?? 15
+          const until = readExpiry(duration)
+          setMinutes(duration)
+          setExpiry(until)
+          setChoices(until ? [] : answer.choices)
         })
         .catch(() => {})
     }, 180)
@@ -102,7 +110,7 @@ export default function CartSuggestions({ cart, menu, onAdd, disabled }: {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [cart, expiry])
+  }, [cart, expiry, discountCode])
   const available = choices.flatMap(choice => {
     const item = menu.find(product => product.id === choice.target)
     return item && item.left !== 0 && !cart.some(line => line.id === item.id) ? [{ item, choice }] : []

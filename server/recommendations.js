@@ -61,11 +61,39 @@ function dashboard(db) {
   return { ...config, menu, stats, suggestions: candidates(db, config.rules) }
 }
 
+// Apply an approved set of ranked alternatives in one revision. Keep old messages
+// and retain superseded pairings as inactive records for the owner.
+function applyRankings(db, config, rankings) {
+  if (!Array.isArray(rankings) || !rankings.length) return false
+  const ids = new Set(db.menu.map(item => item.id))
+  const sources = new Set()
+  const next = []
+  for (const row of rankings) {
+    const { source, targets } = row ?? {}
+    if (!ids.has(source) || sources.has(source) || !Array.isArray(targets) ||
+        !targets.length || targets.length > 3 || new Set(targets).size !== targets.length) return false
+    sources.add(source)
+    for (const [index, target] of targets.entries()) {
+      if (!ids.has(target) || target === source) return false
+      const previous = config.rules.find(rule => rule.source === source && rule.target === target)
+      next.push({ source, target, priority: index + 1, active: true, message: previous?.message ?? '' })
+    }
+  }
+  for (const rule of config.rules) {
+    if (next.some(pair => pair.source === rule.source && pair.target === rule.target)) continue
+    next.push(sources.has(rule.source) ? { ...rule, active: false } : rule)
+  }
+  config.rules = next
+  return true
+}
+
 function update(db, body) {
   const config = configuration(db)
   const { source, target, action } = body
   if (config.revision !== body.revision) return null
-  if (action === 'settings') {
+  if (action === 'rankings') {
+    if (!applyRankings(db, config, body.rankings)) return null
+  } else if (action === 'settings') {
     if (typeof body.enabled !== 'boolean' || ![1, 2, 3].includes(body.limit)) return null
     config.enabled = body.enabled
     config.limit = body.limit
@@ -95,16 +123,33 @@ function update(db, body) {
   return config
 }
 
-export function selectPairings(db, lines) {
+const targetTotal = 500_000
+
+export function selectPairings(db, lines, payable = amount => amount) {
   const config = configuration(db)
   if (!config.enabled || !lines.length) return []
+  const subtotal = lines.reduce((sum, line) => sum + line.lineTotal, 0)
+  const current = payable(subtotal)
+  if (current > targetTotal) return []
   const cart = new Set(lines.map(line => line.id))
-  const choices = []
+  const products = new Map(db.menu.map(product => [product.id, product]))
+  const ranked = new Map()
   for (const rule of config.rules.sort((a, b) => a.priority - b.priority)) {
     if (!rule.active || rule.rejected || !cart.has(rule.source) || cart.has(rule.target)) continue
-    if (choices.some(choice => choice.target === rule.target)) continue
-    const product = db.menu.find(item => item.id === rule.target)
-    if (!product || stockProblem(db, [...lines, { ...product, qty: 1 }])) continue
+    if (ranked.has(rule.target)) continue
+    const product = products.get(rule.target)
+    const total = payable(subtotal + product.price)
+    ranked.set(rule.target, { rule, product, total })
+  }
+  const options = [...ranked.values()].sort((a, b) => {
+    const crosses = Number(b.total > targetTotal) - Number(a.total > targetTotal)
+    if (crosses) return crosses
+    if (current >= 400_000 && a.total > targetTotal) return a.total - b.total
+    return a.rule.priority - b.rule.priority
+  })
+  const choices = []
+  for (const { rule, product } of options) {
+    if (stockProblem(db, [...lines, { ...product, qty: 1 }])) continue
     choices.push(rule)
     if (choices.length === config.limit) break
   }
@@ -135,7 +180,7 @@ function countEvent(db, display, event) {
   }
 }
 
-export function mountRecommendations(app, { loadDb, stored, orderLines }) {
+export function mountRecommendations(app, { loadDb, stored, orderLines, findUsableCampaign, discountFor }) {
   app.get('/api/admin/recommendations', (_req, res) => res.json(dashboard(loadDb())))
   app.put('/api/admin/recommendations', async (req, res) => {
     const db = loadDb()
@@ -154,7 +199,10 @@ export function mountRecommendations(app, { loadDb, stored, orderLines }) {
       if (entry.expires > now && displays.size < 5000) break
       displays.delete(token)
     }
-    const choices = selectPairings(db, lines).map(({ source, target, message }) => {
+    const code = req.body?.discountCode
+    const campaign = code && findUsableCampaign(db, code).campaign
+    const payable = subtotal => campaign ? subtotal - discountFor(campaign, subtotal) : subtotal
+    const choices = selectPairings(db, lines, payable).map(({ source, target, message }) => {
       const token = randomUUID()
       displays.set(token, { source, target, expires: now + 3600000 })
       return { target, message, token }

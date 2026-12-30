@@ -7485,6 +7485,12 @@ select:focus-visible {
   margin-bottom: 0.6rem;
 }
 
+.sheet .order-name[aria-invalid="true"] {
+  border-color: #d7481e;
+  outline: 2px solid #d7481e;
+  outline-offset: 1px;
+}
+
 .order-guest {
   color: var(--navy-muted);
   font-weight: 400;

@@ -233,9 +233,9 @@ export function recommendationsPanel(change?: Record<string, unknown>) {
 
 export type CartChoice = { token: string; target: string; message: string }
 
-export function cartSuggestions(items: { id: string; qty: number }[], signal: AbortSignal) {
+export function cartSuggestions(items: { id: string; qty: number }[], signal: AbortSignal, discountCode?: string) {
   return request<{ choices: CartChoice[]; dismissalMinutes: number }>('/api/recommendations', {
-    method: 'POST', body: JSON.stringify({ items }), signal,
+    method: 'POST', body: JSON.stringify({ items, discountCode }), signal,
   })
 }
 
