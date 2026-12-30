@@ -189,15 +189,16 @@ function send(to, template, values) {
 }
 
 /** The code that confirms an email address at sign-up. Waits for the answer, so sign-up can say if it failed. */
-export async function sendCodeEmail(to, code) {
+export async function sendCodeEmail(to, code, purpose = 'register') {
   if (!transport) throw new Error('Email is not set up')
+  const action = purpose === 'reset' ? 'بازیابی رمز عبور' : 'ثبت‌نام'
   await transport.sendMail({
     from,
-    to,
+    to: { address: to, name: '' },
     subject: `کد تایید پلن بی کلاب: ${code}`,
     text: `سلام،
-کد تایید ثبت‌نامت در پلن بی کلاب: ${code}
-این کد تا ۲ دقیقه معتبر است. اگر ثبت‌نام نکرده‌ای، این ایمیل را نادیده بگیر.
+کد تأیید ${action} در پلن بی کلاب: ${code}
+این کد تا ۲ دقیقه معتبر است. اگر درخواست نداده‌ای، این ایمیل را نادیده بگیر.
 
 —
 پلن بی کلاب · کافه پلن بی`,

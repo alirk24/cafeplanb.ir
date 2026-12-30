@@ -1064,7 +1064,7 @@ app.get('/api/skills', (_req, res) => {
   res.json({ skills: skillCatalog })
 })
 
-// Registration and SMS login share single-use codes bound to the original purpose.
+// Registration, SMS login and recovery share single-use codes bound to their purpose.
 const CODE_DIGITS = 5
 const CODE_TTL_MS = 2 * 60 * 1000
 const PENDING_TTL_MS = 10 * 60 * 1000
@@ -1107,15 +1107,17 @@ function mayCountCode(contactKey, ip) {
   return true
 }
 
-/** A fresh login or registration code, sent; throws with a message for the member when it did not go. */
+/** A recovery request with no unique account gets the same public challenge, but no usable code. */
 async function sendAuthCode(pending, ip) {
   if (!mayCountCode(normalizeContact(pending.contact), ip)) {
     throw new Error('تعداد درخواست کد زیاد است؛ کمی بعد دوباره امتحان کن')
   }
   const code = String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, '0')
-  if (pending.channel === 'sms') await sendCodeSms(mobileOf(pending.contact), code)
-  else await sendCodeEmail(pending.contact, code)
-  pending.codeHash = hashCode(pending.id, code)
+  if (pending.purpose !== 'reset' || pending.userId) {
+    if (pending.channel === 'sms') await sendCodeSms(mobileOf(pending.contact), code)
+    else await sendCodeEmail(pending.contact, code, pending.purpose)
+    pending.codeHash = hashCode(pending.id, code)
+  }
   pending.codeExpiresAt = Date.now() + CODE_TTL_MS
   pending.tries = 0
   pending.sentAt = Date.now()
@@ -1220,10 +1222,11 @@ async function beginVerification(req, res, fields) {
       error: tooMany ? error.message : 'فرستادن کد تایید ناموفق بود؛ کمی بعد دوباره امتحان کن',
     })
   }
-  // A newer SMS replaces the previous challenge for the same number.
-  if (pending.channel === 'sms') {
+  // Replace earlier SMS challenges and earlier reset emails for the same contact.
+  if (pending.channel === 'sms' || pending.purpose === 'reset') {
     for (const [id, previous] of pendingCodes) {
-      if (previous.channel === 'sms' && normalizeContact(previous.contact) === normalizeContact(pending.contact)) {
+      if (previous.channel === pending.channel && (pending.channel === 'sms' || previous.purpose === 'reset') &&
+          normalizeContact(previous.contact) === normalizeContact(pending.contact)) {
         pendingCodes.delete(id)
       }
     }
@@ -1246,20 +1249,25 @@ app.post('/api/auth/:purpose/verify', async (req, res) => {
   if (pending.sending) return res.status(409).json({ error: 'کد تازه در حال ارسال است' })
   if (Date.now() > pending.codeExpiresAt) return res.status(400).json({ error: 'کد منقضی شده؛ کد تازه بگیر' })
   if (pending.tries >= CODE_TRIES) return res.status(429).json({ error: 'تلاش زیاد بود؛ کد تازه بگیر' })
+  const newPassword = pending.purpose === 'reset' ? latinPassword(req.body?.newPassword) : ''
+  if (pending.purpose === 'reset' && (newPassword.trim().length < 8 || newPassword.length > 128)) {
+    return res.status(400).json({ error: 'رمز جدید باید بین ۸ تا ۱۲۸ کاراکتر باشد' })
+  }
   pending.tries += 1
   if (hashCode(pending.id, code) !== pending.codeHash) {
     return res.status(400).json({ error: 'کد درست نیست', triesLeft: CODE_TRIES - pending.tries })
   }
   pendingCodes.delete(pending.id)
   const db = loadDb()
-  if (pending.purpose === 'login') {
+  if (pending.purpose === 'login' || pending.purpose === 'reset') {
     const users = matchingContacts(db, pending.contact)
     const user = users[0]
     if (users.length !== 1 || user.id !== pending.userId || user.passwordHash !== pending.passwordHash ||
         user.token !== pending.previousToken) {
       return res.status(410).json({ error: 'اطلاعات حساب تغییر کرده؛ دوباره وارد شو' })
     }
-    user.verifiedMobile = pending.contact
+    if (pending.purpose === 'reset') user.passwordHash = hashPassword(newPassword)
+    if (pending.channel === 'sms') user.verifiedMobile = pending.contact
     user.contactVerifiedAt = new Date().toISOString()
     return finishLogin(db, user, res)
   }
@@ -1318,18 +1326,25 @@ app.post('/api/auth/login/sms', async (req, res) => {
     return res.status(400).json({ error: 'ورود پیامکی برای این شماره فعال نیست؛ با رمز وارد شو یا ثبت‌نام کن' })
   }
   const user = users[0]
-  // A historical contact or profile edit does not establish ownership of the number.
-  if (user.verifiedMobile !== mobile) {
-    if (!req.body?.password) {
-      return res.status(400).json({ code: 'SMS_PASSWORD_REQUIRED', error: 'برای تأیید اولیه شماره، رمز حسابت را یک‌بار وارد کن' })
-    }
-    if (passwordMatch(user, req.body.password).matched === undefined) {
-      return res.status(401).json({ error: 'شماره یا رمز اشتباه است' })
-    }
-  }
+  // Prove control on every SMS login, including the first one for a legacy account.
   return beginVerification(req, res, {
     purpose: 'login', contact: mobile, channel: 'sms', userId: user.id,
     passwordHash: user.passwordHash, previousToken: user.token,
+  })
+})
+
+app.post('/api/auth/reset', async (req, res) => {
+  const contact = normalizeContact(latinContact(req.body?.contact))
+  if (!mobileOf(contact) && !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(contact)) {
+    return res.status(400).json({ error: 'شماره موبایل ایران یا ایمیل معتبر وارد کن' })
+  }
+  const channel = codeChannel(contact)
+  if (!channel) return res.status(503).json({ error: 'ارسال کد در دسترس نیست؛ کمی بعد دوباره امتحان کن' })
+  const users = matchingContacts(loadDb(), contact)
+  const user = users.length === 1 && users[0].passwordHash ? users[0] : null
+  return beginVerification(req, res, {
+    purpose: 'reset', contact: channel === 'email' && user ? user.contact.trim() : contact, channel,
+    userId: user?.id, passwordHash: user?.passwordHash, previousToken: user?.token,
   })
 })
 

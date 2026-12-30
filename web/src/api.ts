@@ -1260,21 +1260,21 @@ export function registerUser(payload: { name: string; contact: string; password:
   })
 }
 
-export function requestSmsLogin(contact: string, password?: string) {
-  return request<{ verify: AuthChallenge }>('/api/auth/login/sms', {
+export function requestAccountCode(contact: string, purpose: 'sms' | 'reset') {
+  return request<{ verify: AuthChallenge }>(purpose === 'reset' ? '/api/auth/reset' : '/api/auth/login/sms', {
     method: 'POST',
-    body: JSON.stringify({ contact, password }),
+    body: JSON.stringify({ contact }),
   })
 }
 
-export function verifyAuthCode(purpose: 'login' | 'register', pendingId: string, code: string) {
+export function verifyAuthCode(purpose: 'login' | 'register' | 'reset', pendingId: string, code: string, newPassword?: string) {
   return request<{ user: User; token: string }>('/api/auth/' + purpose + '/verify', {
     method: 'POST',
-    body: JSON.stringify({ pendingId, code }),
+    body: JSON.stringify({ pendingId, code, newPassword }),
   })
 }
 
-export function resendAuthCode(purpose: 'login' | 'register', pendingId: string) {
+export function resendAuthCode(purpose: 'login' | 'register' | 'reset', pendingId: string) {
   return request<{ verify: AuthChallenge }>('/api/auth/' + purpose + '/resend', {
     method: 'POST',
     body: JSON.stringify({ pendingId }),

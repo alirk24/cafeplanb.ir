@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useFeatures } from '../useFeatures'
 import {
-  ApiError,
   clearUserToken,
   deleteProposal,
   fetchMe,
@@ -15,7 +14,7 @@ import {
   loginUser,
   logoutUser,
   registerUser,
-  requestSmsLogin,
+  requestAccountCode,
   resendAuthCode,
   verifyAuthCode,
   type AuthChallenge,
@@ -61,9 +60,9 @@ export default function SkillsPage() {
   // instead of "loading" again.
   const [user, setUser] = useState<User | null>(() => keptAnswer<{ user: User }>('me')?.user ?? null)
   const [authChecking, setAuthChecking] = useState(() => !keptAnswer('me'))
-  const [mode, setMode] = useState<'login' | 'register' | 'sms'>('login')
-  const [needsPassword, setNeedsPassword] = useState(false)
-  const purpose = mode === 'register' ? 'register' : 'login'
+  const [mode, setMode] = useState<'login' | 'register' | 'sms' | 'reset'>('login')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const purpose = mode === 'sms' ? 'login' : mode
   const [name, setName] = useState('')
   const [contact, setContact] = useState('')
   const [password, setPassword] = useState('')
@@ -175,7 +174,7 @@ export default function SkillsPage() {
 
   function switchMode(next: typeof mode) {
     setMode(next)
-    setNeedsPassword(false)
+    setConfirmPassword('')
     setPassword('')
     setShowPassword(false)
     setAuthError('')
@@ -193,8 +192,8 @@ export default function SkillsPage() {
         return
       }
       const code = inviteCode.trim()
-      const result = mode === 'sms'
-        ? await requestSmsLogin(contact.trim(), needsPassword ? password : undefined)
+      const result = mode === 'sms' || mode === 'reset'
+        ? await requestAccountCode(contact.trim(), mode)
         : await registerUser({
             name: name.trim(),
             contact: contact.trim(),
@@ -209,10 +208,6 @@ export default function SkillsPage() {
       }
       signedIn(result)
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'SMS_PASSWORD_REQUIRED') {
-        setNeedsPassword(true)
-        return
-      }
       setAuthError(err instanceof Error ? err.message : 'ورود ناموفق بود')
     } finally {
       setAuthBusy(false)
@@ -223,6 +218,8 @@ export default function SkillsPage() {
     setUserToken(result.token)
     setUser(result.user)
     setPassword('')
+    setConfirmPassword('')
+    setAuthCode('')
     setChallenge(null)
     // Every sign-in, new member or returning, lands on the fun page (product owner, 2026-11-22).
     navigate('/fun')
@@ -234,7 +231,11 @@ export default function SkillsPage() {
     setAuthBusy(true)
     setAuthError('')
     try {
-      signedIn(await verifyAuthCode(purpose, challenge.pendingId, authCode))
+      if (mode === 'reset' && password !== confirmPassword) {
+        setAuthError('رمز جدید و تکرار آن یکسان نیستند')
+        return
+      }
+      signedIn(await verifyAuthCode(purpose, challenge.pendingId, authCode, mode === 'reset' ? password : undefined))
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'تایید کد ناموفق بود')
     } finally {
@@ -352,11 +353,14 @@ export default function SkillsPage() {
         <div className="app-shell">
           {challenge ? (
             <form className="auth-card" onSubmit={submitAuthCode}>
-              <p className="auth-code-note">
+              {mode === 'reset' ? <p className="auth-code-note">
+                اگر حسابی با <span dir="ltr">{challenge.to}</span> ثبت شده باشد، کد بازیابی برایت ارسال می‌شود.
+                کد و رمز جدید را وارد کن.
+              </p> : <p className="auth-code-note">
                 کد {challenge.codeLength.toLocaleString('fa-IR')} رقمی که به{' '}
                 <span dir="ltr">{challenge.to}</span> {challenge.channel === 'sms' ? 'پیامک' : 'ایمیل'} شد را
                 وارد کن.
-              </p>
+              </p>}
               <input
                 className="skill-input auth-code-input"
                 inputMode="numeric"
@@ -370,9 +374,17 @@ export default function SkillsPage() {
                 autoFocus
                 required
               />
+              {mode === 'reset' && <>
+                <input className="skill-input" type="password" autoComplete="new-password" dir="auto"
+                  placeholder="رمز جدید (حداقل ۸ کاراکتر)" aria-label="رمز جدید" minLength={8} maxLength={128}
+                  value={password} onChange={latinInput(setPassword)} required />
+                <input className="skill-input" type="password" autoComplete="new-password" dir="auto"
+                  placeholder="تکرار رمز جدید" aria-label="تکرار رمز جدید" minLength={8} maxLength={128}
+                  value={confirmPassword} onChange={latinInput(setConfirmPassword)} required />
+              </>}
               {authError && <p className="error-text">{authError}</p>}
               <button className="btn btn-primary" type="submit" disabled={authBusy} style={{ width: '100%' }}>
-                {authBusy ? 'لطفاً صبر کنید…' : mode === 'sms' ? 'تأیید و ورود' : 'تایید و ساخت حساب'}
+                {authBusy ? 'لطفاً صبر کنید…' : mode === 'reset' ? 'ذخیره رمز جدید و ورود' : mode === 'sms' ? 'تأیید و ورود' : 'تایید و ساخت حساب'}
               </button>
               <p className="auth-switch">
                 {resendIn > 0 ? (
@@ -387,10 +399,7 @@ export default function SkillsPage() {
                 <button
                   type="button"
                   disabled={authBusy}
-                  onClick={() => {
-                    setChallenge(null)
-                    setAuthError('')
-                  }}
+                  onClick={() => switchMode(mode)}
                 >
                   {challenge.channel === 'sms' ? 'ویرایش شماره' : 'ویرایش ایمیل'}
                 </button>
@@ -398,7 +407,8 @@ export default function SkillsPage() {
             </form>
           ) : (
             <form className="auth-card" onSubmit={submitAuth}>
-              {smsLogin && mode !== 'register' && (
+              {mode === 'reset' && <p className="auth-code-note">برای بازیابی رمز عبور، شماره موبایل یا ایمیل حساب خود را وارد کن.</p>}
+              {smsLogin && (mode === 'login' || mode === 'sms') && (
                 <div className="auth-method" role="group" aria-label="روش ورود">
                   <button type="button" disabled={authBusy} aria-pressed={mode === 'login'} onClick={() => switchMode('login')}>
                     ورود با رمز
@@ -427,21 +437,12 @@ export default function SkillsPage() {
                 value={contact}
                 onChange={latinInput((value) => {
                   setContact(value)
-                  if (mode === 'sms') {
-                    setNeedsPassword(false)
-                    setPassword('')
-                    setAuthError('')
-                  }
+                  setAuthError('')
                 })}
                 maxLength={80}
                 required
               />
-              {mode === 'sms' && needsPassword && (
-                <p className="auth-code-note" role="status">
-                  برای فعال کردن ورود پیامکی، این بار رمز حسابت را وارد کن. از دفعه بعد فقط کد پیامک لازم است.
-                </p>
-              )}
-              {(mode !== 'sms' || needsPassword) && (
+              {(mode === 'login' || mode === 'register') && (
                 <div className="password-field">
                   <input
                     className="skill-input"
@@ -487,15 +488,19 @@ export default function SkillsPage() {
                 </p>
               )}
               <button className="btn btn-primary" type="submit" disabled={authBusy} style={{ width: '100%' }}>
-                {authBusy ? 'لطفاً صبر کنید…' : mode === 'register' ? 'ثبت‌نام' : mode === 'sms' ? 'ارسال کد تأیید' : 'ورود'}
+                {authBusy ? 'لطفاً صبر کنید…' : mode === 'register' ? 'ثبت‌نام' : mode === 'reset' ? 'ارسال کد بازیابی' : mode === 'sms' ? 'ارسال کد تأیید' : 'ورود'}
               </button>
-              {/* Signing in and signing up are one form; this link switches between them. */}
-              <p className="auth-switch">
+              {mode === 'login' && <p className="auth-switch">
+                <button type="button" disabled={authBusy} onClick={() => switchMode('reset')}>رمز عبورم را فراموش کرده‌ام</button>
+              </p>}
+              {mode === 'reset' ? <p className="auth-switch">
+                <button type="button" disabled={authBusy} onClick={() => switchMode('login')}>بازگشت به ورود</button>
+              </p> : <p className="auth-switch">
                 {mode === 'register' ? 'حساب داری؟' : 'حساب نداری؟'}{' '}
                 <button type="button" disabled={authBusy} onClick={() => switchMode(mode === 'register' ? 'login' : 'register')}>
                   {mode === 'register' ? 'ورود' : 'ثبت‌نام'}
                 </button>
-              </p>
+              </p>}
               {mode !== 'register' && (
                 <p className="auth-privacy-link">
                   <Link to="/privacy">حریم خصوصی</Link>
