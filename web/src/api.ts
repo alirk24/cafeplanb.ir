@@ -166,7 +166,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   return data as T
 }
 
-export type MenuAnswer = { menu: MenuItem[]; seatCount: number; maxPerItem?: number }
+export type MenuAnswer = { popularIds?: string[]; menu: MenuItem[]; seatCount: number; maxPerItem?: number }
 
 /**
  * The menu as last read, kept in memory and on the device (product owner, 2026-11-23: going back to the menu

@@ -1034,7 +1034,19 @@ function serveMenu(req, res) {
     photo: menuPhotoId(m),
     left: left[m.id] === null || left[m.id] === undefined ? null : Math.min(MAX_PER_ITEM, left[m.id]),
   }))
-  res.json({ menu, seatCount: db.seatCount, maxPerItem: MAX_PER_ITEM })
+  // Newest first. Only expose item IDs, never order details or sales volumes.
+  const counts = new Map()
+  if (req.path === '/api/menu') {
+    let delivered = 0
+    for (const order of db.orders) {
+      if (order.status !== 'done') continue
+      for (const { id, qty } of order.items) counts.set(id, (counts.get(id) || 0) + qty)
+      if (++delivered === 500) break
+    }
+  }
+  const popularIds = menu.map(item => item.id).filter(id => counts.has(id))
+    .sort((a, b) => counts.get(b) - counts.get(a))
+  res.json({ menu, popularIds, seatCount: db.seatCount, maxPerItem: MAX_PER_ITEM })
 }
 
 app.get('/api/menu', serveMenu)

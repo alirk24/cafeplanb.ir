@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import MenuBrowser from './MenuBrowser'
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   checkDiscountCode,
   clearUserToken,
@@ -17,13 +17,12 @@ import {
   placeOrder,
   updateGuestOrder,
   updateMyOrder,
-  menuPhotoUrl,
 } from '../api'
 import { ORDERS_CLAIMED_EVENT, readGuestOrderRefs, rememberGuestOrder } from '../guestOrders'
-import CafeIcon, { type CafeIconName } from '../components/CafeIcon'
+import CafeIcon from '../components/CafeIcon'
 import { useFeatures } from '../useFeatures'
-import clubLogo from '../components/planb-club.svg'
-import winterWindow from '../components/winter-window.svg'
+
+
 import './CafePages.css'
 import OrderRating from '../components/OrderRating'
 import CartSuggestions from '../components/CartSuggestions'
@@ -35,14 +34,7 @@ import OrderPrice from '../components/OrderPrice'
 import type { AppliedDiscount, CartItem, MenuItem, Order, User } from '../types'
 import { formatPrice, formatTime, getSeatFromUrl } from '../utils'
 
-const categoryIcons: Record<string, CafeIconName> = {
-  'همه': 'grid',
-  'قهوه گرم': 'cup',
-  'قهوه سرد': 'cold',
-  'شیک و نوشیدنی': 'shake',
-  'چای و دمنوش': 'tea',
-  'کیک و دسر': 'cake',
-}
+
 
 /** What a customer reads on their own order. "New" means the staff have not accepted it yet. */
 const MY_ORDER_STATUS: Record<string, string> = {
@@ -98,8 +90,7 @@ export default function MenuPage() {
   // The menu as last read (this visit or an earlier one), shown at once; a fresh copy is read behind it.
   const [kept] = useState(keptMenu)
   const [menu, setMenu] = useState<MenuItem[]>(() => kept?.menu ?? [])
-  const [cat, setCat] = useState('همه')
-  const [query, setQuery] = useState('')
+  const [popular, setPopular] = useState(kept?.popularIds ?? [])
   const [cart, setCart] = useState<CartItem[]>([])
   const [accepted, setAccepted] = useState<{ id: string; token: string }>()
   const recommendationToken = accepted?.token
@@ -138,6 +129,7 @@ export default function MenuPage() {
   const loadMenu = useCallback(async () => {
     const menuData = await fetchMenu()
     setMenu(menuData.menu)
+    setPopular(menuData.popularIds ?? [])
     if (menuData.maxPerItem) setMaxPerItem(menuData.maxPerItem)
   }, [])
 
@@ -173,22 +165,7 @@ export default function MenuPage() {
   const waiting = notifications.unread + notifications.dozTurns
   const clubLabel = user ? 'پیام‌های پلن بی کلاب' : 'ورود به پلن بی کلاب'
 
-  const categories = useMemo(() => {
-    const set = new Set(menu.map((m) => m.category))
-    return ['همه', ...Array.from(set)]
-  }, [menu])
 
-  // "همه" shows each category's items together, in the categories' order: an item the staff adds later is read
-  // back at the end of the menu, and still belongs with its own category.
-  const grouped = useMemo(
-    () => categories.slice(1).flatMap((c) => menu.filter((m) => m.category === c)),
-    [categories, menu],
-  )
-  const search = query.trim().toLocaleLowerCase()
-  const filtered = grouped.filter(item =>
-    (cat === 'همه' || item.category === cat) &&
-    (!search || [item.name, item.desc, item.category].some(value => value?.toLocaleLowerCase().includes(search)))
-  )
 
   const cartTotal = cart.reduce((s, i) => s + i.price * i.qty, 0)
   const cartCount = cart.reduce((s, i) => s + i.qty, 0)
@@ -252,7 +229,7 @@ export default function MenuPage() {
   }, [loadMyOrders])
   useOrderRefresh(loadMyOrders, ordersActive)
 
-  const barOpen = cartCount > 0 || myOrders.length > 0
+  const barOpen = cartCount > 0 || ordersActive || !!editingId
   const editingOrder = myOrders.find((o) => o.id === editingId) || null
   // While an order is being changed, its own discount stays unless the customer takes its code off (product owner,
   // 2026-11-24: a code can be entered again in a change). A discount the staff gave stays, and no code is offered.
@@ -473,118 +450,13 @@ export default function MenuPage() {
   return (
     <div className={`menu-page${barOpen ? ' cart-open' : ''}${kept ? ' from-kept' : ''}`}>
 
-      <div className="cafe-view">
-        <header className="cafe-top">
-          <div className="wrap between">
-            <div className="flex">
-              <Link to="/skills" aria-label="باشگاه پلن بی">
-                <picture>
-                  <source srcSet="/plan-b-dark.png" media="(prefers-color-scheme: dark)" />
-                  <img className="logo" src="/plan-b-light.png" alt="پلن بی" />
-                </picture>
-              </Link>
-              {seat && <span className="seat flex"><CafeIcon name="chair" />صندلی {seat.toLocaleString('fa-IR')}</span>}
-            </div>
-            <button className="action dark" type="button" onClick={() => setSheetOpen(true)}>
-              <CafeIcon name="bag" />
-              {cartCount || !myOrders.length ? 'سبد خرید' : 'سفارش‌های من'}
-              <span className="count">{(cartCount || myOrders.length).toLocaleString('fa-IR')}</span>
-            </button>
-          </div>
-        </header>
-        <main className="wrap">
-          <section className="cafe-hero">
-            <img className="hero-art" src="/cafe-window.svg" alt="" />
-            {christmasTheme && <img className="hero-art" src={winterWindow} alt="" />}
-            <div className="heroCopy">
-              <div className="eyebrow">کافه پلن بی</div>
-              <h1>امروز چی میل داری؟</h1>
-              <label className="field">
-                <CafeIcon name="search" />
-                <input type="search" aria-label="جست‌وجو در منو" placeholder="جست‌وجو در منو…"
-                  value={query} onChange={event => setQuery(event.target.value)} />
-              </label>
-            </div>
-          </section>
-          {error && !sheetOpen && <p className="error-text">{error}</p>}
-          {!sheetOpen && feedbackPrompt}
-          <nav className="categories" aria-label="دسته‌بندی منو">
-            {categories.map(c => (
-              <button key={c} type="button" className={cat === c ? 'chip on' : 'chip'} aria-pressed={cat === c}
-                onClick={(event) => {
-                  setCat(c)
-                  const nav = event.currentTarget.parentElement
-                  if (nav && nav.getBoundingClientRect().top <= 1) nav.scrollIntoView()
-                }}>
-                <CafeIcon name={categoryIcons[c] || 'cup'} />{c}
-              </button>
-            ))}
-          </nav>
-          <div className="between menuTitle">
-            <h2>{search ? 'نتیجهٔ جست‌وجو' : cat === 'همه' ? 'منوی کافه' : cat}</h2>
-            {!loading && <small aria-live="polite">{filtered.length.toLocaleString('fa-IR')} آیتم</small>}
-          </div>
-          {loading ? <p className="empty">در حال بارگذاری منو…</p> :
-            filtered.length === 0 ? <p className="empty">آیتمی پیدا نشد.</p> :
-            <div className="product-grid">
-              {filtered.map(item => {
-                const q = qtyOf(item.id)
-                const cap = capOf(item)
-                const out = cap <= 0 && q === 0
-                const photo = item.photo ? menuPhotoUrl(item.photo) : null
-                return (
-                  <article key={item.id} className={out ? 'item unavailable' : 'item'}>
-                    <div className="product" key={photo}>
-                      <CafeIcon name={categoryIcons[item.category] || 'cup'} />
-                      {photo && <img src={photo} alt="" loading="lazy" decoding="async"
-                        onLoad={({ currentTarget }) => {
-                          currentTarget.parentElement!.style.backgroundImage = 'url("' + currentTarget.src + '")'
-                        }}
-                        onError={({ currentTarget }) => { currentTarget.hidden = true }}
-                      />}
-                    </div>
-                    <h3>{item.name}</h3>
-                    {item.desc && <p>{item.desc}</p>}
-                    <div className="between">
-                      <span className="price">{item.price.toLocaleString('fa-IR')} <small>تومان</small></span>
-                      {out ? <span className="menu-sold-out">ناموجود</span> : (
-                        <div className={q ? 'qty' : 'qty add'}>
-                          <button type="button" disabled={q >= cap} onClick={() => setQty(item, q + 1)}
-                            aria-label={q >= cap ? 'حداکثر تعداد ' + item.name : 'افزودن ' + item.name}>
-                            <CafeIcon name="plus" />
-                          </button>
-                          {q > 0 && <>
-                            <b>{q.toLocaleString('fa-IR')}</b>
-                            <button type="button" onClick={() => setQty(item, q - 1)} aria-label={'کم کردن ' + item.name}>
-                              <CafeIcon name="minus" />
-                            </button>
-                          </>}
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          }
-          <EnamadSeal />
-        </main>
-      </div>
-
-      {!sheetOpen &&
-        createPortal(
-          <Link
-            to="/social"
-            // The bottom bar on the next page opens out of this button.
-            state={{ fromMenuButton: true }}
-            className={`menu-social-fab${barOpen ? ' above-cart' : ''}${waiting > 0 ? ' has-news' : ''}`}
-            title={clubLabel}
-            aria-label={waiting > 0 ? `${clubLabel}، ${waiting.toLocaleString('fa-IR')} اعلان جدید` : clubLabel}
-          >
-            <img src={clubLogo} alt="" />
-          </Link>,
-          document.body,
-        )}
+      <MenuBrowser {...{ menu, popular, seat, loading, waiting, clubLabel, cartCount, qtyOf, capOf, setQty,
+        sheetOpen, christmasTheme, userId, ordersActive }}
+        orders={ordersReadFor === (userId ?? null) ? myOrders : []} openCart={() => setSheetOpen(true)}>
+        {error && !sheetOpen && <p className="error-text">{error}</p>}
+        {!sheetOpen && feedbackPrompt}
+      </MenuBrowser>
+      <EnamadSeal />
 
       {barOpen && !sheetOpen && (
         <button className="menu-checkout" type="button" onClick={() => setSheetOpen(true)}>
